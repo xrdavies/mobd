@@ -2,7 +2,7 @@
 
 Status: USB-2. Granted 2026-11-28: Apple assigned the entitlement to team 69GK3C9666 (FB25504649).
 Next: App ID and provisioning profiles ([your steps](#after-approval-your-steps)), then the
-[macOS receiver](macos-usb-importer.md) (designed, not built). Linux import works and is documented for users (mymob.dev/usb/).
+[macOS receiver](macos-usb-importer.md) (built, ready for testing with the development profile). Linux import works and is documented for users (mymob.dev/usb/).
 Companion to the [shared USB redirection design](usb-redirection.md). Until it is granted, the
 receiver can be developed on a test Mac with the checks lowered: [macos-usb-development.md](macos-usb-development.md).
 
@@ -148,7 +148,7 @@ ending in `com.xrdavies.mobd.usb`, and an expiry date. If the USB line is missin
 made before step 2's capability was ticked: edit the App ID, then regenerate the profile.
 
 Then copy it to `~/Projects/mob-project/profiles/Mob_USB_Development.provisionprofile` on M4002 (and
-on the Mac Studio if you registered it) and tell me. A profile is not a secret (it holds no key),
+on the Mac Studio if you registered it). Next: [build and test the receiver](macos-usb-importer.md#test-it). A profile is not a secret (it holds no key),
 but keep it out of the public repositories.
 
 #### 7. Create the Developer ID profile (later, phase 2)
