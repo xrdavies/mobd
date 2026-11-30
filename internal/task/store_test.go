@@ -219,11 +219,11 @@ func TestPersistenceFailureDoesNotAcknowledgeOrMutateHistory(t *testing.T) {
 	if err := os.WriteFile(filepath.Dir(s.path), []byte("blocked"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AppendEvent(tk.ID, Event{Type: "message", MessageID: "item", Message: "unsaved"}); err == nil {
+	if err := s.AppendEvent(tk.ID, Event{Type: "resume", ResumeID: "unsaved"}); err == nil {
 		t.Fatal("must propagate disk write failure")
 	}
 	after, _, _, _ := s.Session(tk.SessionID)
-	if len(after.Messages) != len(before.Messages) {
+	if after.ResumeID != before.ResumeID {
 		t.Fatal("failed commit changed history")
 	}
 	if _, err := s.UpdateStatus(tk.ID, StatusSucceeded, ""); err == nil {
@@ -275,6 +275,9 @@ func TestActivitiesUpsertAndSurviveRestart(t *testing.T) {
 	}
 	if err := s.AppendEvent(tk.ID, Event{Type: "activity", Activity: &Activity{}}); err == nil {
 		t.Fatal("activity without ID accepted")
+	}
+	if err := s.Close(); err != nil { // a restart: pending changes are written
+		t.Fatal(err)
 	}
 	restored, err := OpenStore(path)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ func OpenStore(path string) (*Store, error) {
 	}
 	s := NewStore()
 	s.path = path
+	s.history = filepath.Join(filepath.Dir(path), "history")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -150,9 +152,18 @@ func OpenStore(path string) (*Store, error) {
 	if s.recoverRequestsLocked(requeue) {
 		recovered = true
 	}
-	if recovered || migrated {
+	moved, folded, err := s.openHistory(data)
+	if err != nil {
+		return nil, err
+	}
+	if recovered || migrated || moved {
 		if err := s.save(s.data); err != nil {
 			return nil, err
+		}
+	}
+	for _, j := range folded {
+		if err := os.Remove(j); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("conversation history: %v", err)
 		}
 	}
 	return s, nil
@@ -165,6 +176,15 @@ func (s *Store) save(next state) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
 		return err
 	}
+	// Running turns' steps are in their journals: state.json keeps only those of a finished turn
+	// whose file could not be written (turnfiles.go).
+	kept := make(map[string][]Activity)
+	for id, steps := range next.Activities {
+		if t := next.Tasks[id]; t != nil && t.Status.Terminal() {
+			kept[id] = steps
+		}
+	}
+	next.Activities = kept
 	f, err := os.CreateTemp(filepath.Dir(s.path), ".mob-state-*")
 	if err != nil {
 		return err

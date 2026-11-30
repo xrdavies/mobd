@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,6 +34,9 @@ import (
 	"github.com/xrdavies/mobd/internal/service"
 	"github.com/xrdavies/mobd/internal/task"
 )
+
+// memoryLimit is mobd's soft heap limit (runtime/debug.SetMemoryLimit), unless GOMEMLIMIT is set.
+const memoryLimit = 256 << 20
 
 // version is set from the release tag with -ldflags.
 var version = "0.6.1"
@@ -304,10 +308,21 @@ func serve(cfg config.Config, path string) error {
 	}
 	defer auth.Close()
 
+	// A soft heap limit: the garbage collector works harder near it instead of letting the heap
+	// grow to twice what is live. GOMEMLIMIT, when set, wins.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(memoryLimit)
+	}
 	store, err := task.OpenStore(cfg.StatePath)
 	if err != nil {
 		return fmt.Errorf("open conversation state: %w", err)
 	}
+	// Written last on the way out: turns finished by the shutdown are saved, pending changes too.
+	defer func() {
+		if err := store.Close(); err != nil {
+			log.Printf("save conversation: %v", err)
+		}
+	}()
 	available := map[string]runner.Runner{codex.Name: codex.New(cfg), claude.Name: claude.New(cfg), pi.Name: pi.New(cfg)}
 	// Agents spoken to over the Agent Client Protocol (docs/agent-adapters.md): configured ones and presets.
 	acpAgents := cfg.AllACP()

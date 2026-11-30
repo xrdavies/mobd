@@ -5,7 +5,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -63,7 +66,9 @@ type state struct {
 	Tasks    map[string]*Task    `json:"tasks"`
 	Sessions map[string]*Session `json:"sessions"`
 	Order    []string            `json:"order"`
-	// Activities are keyed by task ID, in arrival order.
+	// Activities are keyed by task ID, in arrival order: in memory, only for running turns (their
+	// files hold finished ones, turnfiles.go). state.json keeps none, except for a finished turn
+	// whose file could not be written.
 	Activities map[string][]Activity `json:"activities,omitempty"`
 	// Questions are keyed by task ID, in the order they were asked.
 	Questions map[string][]Question `json:"questions,omitempty"`
@@ -97,6 +102,14 @@ type Store struct {
 	notify  func(Change)
 	// reasons are the scheduler's queue reasons by task ID (SetQueueReasons).
 	reasons map[string]string
+
+	// history is the folder of turn files next to state.json ("" for a store in memory).
+	history  string
+	journals map[string]*os.File // open journals of running turns, by task ID
+	cache    *turnCache
+	// dirty: changes not yet in state.json, written by saveTimer (saveDelay) or the next save.
+	dirty     bool
+	saveTimer *time.Timer
 }
 
 // SetNotifier registers a callback invoked under the store lock after each
@@ -141,7 +154,7 @@ func NewStore() *Store {
 			Activities: make(map[string][]Activity), Exchanges: make(map[string]*Exchange),
 		},
 		events: make(map[string][]Event), logs: make(map[string]int), changed: make(map[string]chan struct{}),
-		reasons: make(map[string]string),
+		reasons: make(map[string]string), journals: make(map[string]*os.File), cache: newTurnCache(turnCacheBytes),
 	}
 }
 
@@ -487,7 +500,7 @@ func (s *Store) DeleteSession(id string) ([]string, error) {
 			continue
 		}
 		artifacts = append(artifacts, t.Attachments...)
-		for _, a := range s.data.Activities[taskID] {
+		for _, a := range s.stepsLocked(t) {
 			artifacts = append(artifacts, a.Images...)
 		}
 		delete(next.Tasks, taskID)
@@ -497,6 +510,13 @@ func (s *Store) DeleteSession(id string) ([]string, error) {
 	}
 	if err := s.swap(next); err != nil {
 		return nil, err
+	}
+	if s.history != "" {
+		dir := filepath.Join(s.history, id)
+		if err := os.RemoveAll(dir); err != nil {
+			log.Printf("conversation history: %v", err)
+		}
+		s.cache.drop(dir)
 	}
 	for _, taskID := range removed {
 		// Wake SSE watchers so they observe the task is gone.
@@ -527,7 +547,7 @@ func (s *Store) Session(id string) (*Session, []*Task, []Activity, error) {
 	for _, taskID := range s.data.Order {
 		if t := s.data.Tasks[taskID]; t.SessionID == id {
 			tasks = append(tasks, s.view(t, positions))
-			activities = append(activities, s.data.Activities[taskID]...)
+			activities = append(activities, s.stepsLocked(t)...)
 		}
 	}
 	return cloneSession(session), tasks, activities, nil
@@ -555,7 +575,7 @@ func (s *Store) SessionSince(id string, since int64) (session *Session, tasks []
 		}
 		changed[taskID] = true
 		tasks = append(tasks, s.view(t, positions))
-		activities = append(activities, s.data.Activities[taskID]...)
+		activities = append(activities, s.stepsLocked(t)...)
 		questions = append(questions, s.data.Questions[taskID]...)
 	}
 	session = cloneSession(stored)
@@ -583,7 +603,11 @@ func bump(session *Session, t *Task) {
 func (s *Store) Activities(taskID string) []Activity {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return append([]Activity(nil), s.data.Activities[taskID]...)
+	t := s.data.Tasks[taskID]
+	if t == nil {
+		return nil
+	}
+	return append([]Activity(nil), s.stepsLocked(t)...)
 }
 
 func (s *Store) UpdateStatus(id string, status Status, errMsg string) (*Task, error) {
@@ -617,8 +641,14 @@ func (s *Store) UpdateStatus(id string, status Status, errMsg string) (*Task, er
 	}
 	session := cloneSession(s.data.Sessions[t.SessionID])
 	session.Status, session.UpdatedAt = status, t.UpdatedAt
+	var written []Activity
 	if status.Terminal() {
 		session.ActiveTaskID, session.Waiting = "", false
+		// Its steps go to their file before the turn is saved as finished (turnfiles.go).
+		var err error
+		if written, err = s.writeTurnLocked(t.SessionID, t.ID); err != nil {
+			return nil, fmt.Errorf("save the turn's steps: %w", err)
+		}
 	}
 	if edit := s.collabStatusLocked(t, status); edit != nil {
 		bump(session, t)
@@ -626,11 +656,16 @@ func (s *Store) UpdateStatus(id string, status Status, errMsg string) (*Task, er
 		next.Tasks[t.ID], next.Sessions[session.ID] = t, session
 		next.Requests, next.Deliveries = edit.requests, edit.deliveries
 		if err := s.swap(next); err != nil {
+			s.putBackLocked(t.ID, written)
 			return nil, err
 		}
 		edit.notify()
-	} else if err := s.commit(t, session, false, nil); err != nil {
+	} else if err := s.commit(t, session, false); err != nil {
+		s.putBackLocked(t.ID, written)
 		return nil, err
+	}
+	if status.Terminal() {
+		s.offloadLocked(t.SessionID, t.ID, written)
 	}
 	ev := Event{ID: t.EventID, Type: "status", Status: status, Message: string(status), Timestamp: t.UpdatedAt}
 	if errMsg != "" {
@@ -663,23 +698,20 @@ func (s *Store) AppendEvent(id string, ev Event) error {
 		if ev.Activity == nil || ev.Activity.ID == "" {
 			return errors.New("activity ID is required")
 		}
-		a := normalizeActivity(*ev.Activity, t.ID, ev.Timestamp)
-		activities := append([]Activity(nil), s.data.Activities[t.ID]...)
-		found := false
-		for i := range activities {
-			if activities[i].ID == a.ID {
-				a.StartedAt = activities[i].StartedAt
-				if len(a.Images) == 0 {
-					a.Images = activities[i].Images
-				}
-				activities[i], found = a, true
-				break
-			}
+		// The journal is written first; the step then changes in memory, and state.json follows
+		// within saveDelay (turnfiles.go).
+		// Readers get copies of the steps, so they change in place (a long turn has thousands).
+		steps := s.data.Activities[t.ID]
+		i, a := stepUpdate(steps, normalizeActivity(*ev.Activity, t.ID, ev.Timestamp))
+		if err := s.journalLocked(t, a); err != nil {
+			return fmt.Errorf("save step: %w", err)
 		}
-		if !found {
-			activities = append(activities, a)
+		if i >= 0 {
+			steps[i] = a
+		} else {
+			s.data.Activities[t.ID] = append(steps, a)
 		}
-		if err := s.commit(t, cloneSession(s.data.Sessions[t.SessionID]), false, activities); err != nil {
+		if err := s.commitLater(t, cloneSession(s.data.Sessions[t.SessionID])); err != nil {
 			return err
 		}
 		ev.Activity = &a
@@ -691,7 +723,7 @@ func (s *Store) AppendEvent(id string, ev Event) error {
 		}
 		u := *ev.Usage
 		t.Usage, ev.Usage = &u, &u
-		if err := s.commit(t, cloneSession(s.data.Sessions[t.SessionID]), false, nil); err != nil {
+		if err := s.commitLater(t, cloneSession(s.data.Sessions[t.SessionID])); err != nil {
 			return err
 		}
 		s.publish(id, ev)
@@ -727,7 +759,13 @@ func (s *Store) AppendEvent(id string, ev Event) error {
 				})
 			}
 		}
-		if err := s.commit(t, session, false, nil); err != nil {
+		// A resume ID is needed to continue the conversation after a restart: saved at once.
+		// Message text streams in many small updates: saved within saveDelay.
+		save := s.commitLater
+		if ev.Type == "resume" {
+			save = func(t *Task, session *Session) error { return s.commit(t, session, false) }
+		}
+		if err := save(t, session); err != nil {
 			return err
 		}
 		s.notifyLocked(session, nil)
@@ -781,26 +819,80 @@ func (s *Store) CanCancel(id string) (*Task, error) {
 }
 
 // commit publishes a new snapshot only after its atomic disk write succeeds.
-// Caller holds mu and passes copies of the objects it changed; nil activities
-// leave the task's steps unchanged.
-func (s *Store) commit(t *Task, session *Session, added bool, activities []Activity) error {
+// Caller holds mu and passes copies of the objects it changed.
+func (s *Store) commit(t *Task, session *Session, added bool) error {
 	bump(session, t)
 	next := s.next()
 	next.Tasks[t.ID], next.Sessions[session.ID] = t, session
 	if added {
 		next.Order = append(append([]string(nil), s.data.Order...), t.ID)
 	}
-	if activities != nil {
-		next.Activities = maps.Clone(s.data.Activities)
-		next.Activities[t.ID] = activities
-	}
 	return s.swap(next)
+}
+
+// commitLater publishes a frequent, less important change (a step, a message chunk, usage) at
+// once and writes state.json within saveDelay, or now once maxUnsavedLogs changes are pending: a
+// restart then numbers events past what clients may have seen (OpenStore).
+func (s *Store) commitLater(t *Task, session *Session) error {
+	bump(session, t)
+	next := s.next()
+	next.Tasks[t.ID], next.Sessions[session.ID] = t, session
+	if s.path == "" {
+		s.data = next
+		return nil
+	}
+	if s.unsaved+1 >= maxUnsavedLogs {
+		return s.swap(next)
+	}
+	s.data, s.dirty = next, true
+	s.unsaved++
+	if s.saveTimer == nil {
+		s.saveTimer = time.AfterFunc(saveDelay, s.saveLater)
+	}
+	return nil
+}
+
+func (s *Store) saveLater() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.saveTimer = nil
+	if !s.dirty {
+		return
+	}
+	if err := s.save(s.data); err != nil {
+		log.Printf("save conversation: %v", err)
+		s.saveTimer = time.AfterFunc(saveDelay, s.saveLater)
+		return
+	}
+	s.dirty, s.unsaved = false, 0
+}
+
+// Close writes pending changes and closes the running turns' journals; a later OpenStore folds
+// those turns.
+func (s *Store) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.saveTimer != nil {
+		s.saveTimer.Stop()
+		s.saveTimer = nil
+	}
+	var err error
+	if s.dirty {
+		if err = s.save(s.data); err == nil {
+			s.dirty, s.unsaved = false, 0
+		}
+	}
+	for id, f := range s.journals {
+		f.Close()
+		delete(s.journals, id)
+	}
+	return err
 }
 
 // commitTurn saves a new turn with the exchange its mentions start, if any, in one commit.
 func (s *Store) commitTurn(t *Task, session *Session, exchange *Exchange) error {
 	if exchange == nil {
-		return s.commit(t, session, true, nil)
+		return s.commit(t, session, true)
 	}
 	bump(session, t)
 	next := s.next()
@@ -922,7 +1014,7 @@ func (s *Store) AddUserMessage(taskID, text string) (Message, error) {
 	session := cloneSession(s.data.Sessions[t.SessionID])
 	m := Message{ID: fmt.Sprintf("%s:steer:%d", t.ID, t.EventID), TaskID: t.ID, Role: "user", Content: text, CreatedAt: now}
 	session.Messages, session.UpdatedAt = append(session.Messages, m), now
-	if err := s.commit(t, session, false, nil); err != nil {
+	if err := s.commit(t, session, false); err != nil {
 		return Message{}, err
 	}
 	s.publish(t.ID, Event{ID: t.EventID, Type: "message", Role: "user", MessageID: m.ID, Message: text, Timestamp: now})
@@ -947,7 +1039,7 @@ func (s *Store) swap(next state) error {
 	if err := s.save(next); err != nil {
 		return fmt.Errorf("save conversation: %w", err)
 	}
-	s.data, s.unsaved = next, 0
+	s.data, s.unsaved, s.dirty = next, 0, false
 	return nil
 }
 

@@ -45,7 +45,7 @@ func (s *Store) History(id string, before int64, limit, maxBytes int) (HistoryPa
 			page.HasMore = true
 			break
 		}
-		n := turnBytes(t, messages[t.ID], s.data.Activities[t.ID], s.data.Questions[t.ID])
+		n := turnBytes(t, messages[t.ID], s.stepsLocked(t), s.data.Questions[t.ID])
 		if len(picked) > 0 && size+n > maxBytes {
 			page.HasMore = true
 			break
@@ -82,7 +82,7 @@ func (s *Store) HistorySince(id string, since int64, limit, maxBytes int) (page 
 		if t.SessionID != id || !(t.Rev > since || !t.Status.Terminal()) {
 			continue
 		}
-		size += turnBytes(t, messages[t.ID], s.data.Activities[t.ID], s.data.Questions[t.ID])
+		size += turnBytes(t, messages[t.ID], s.stepsLocked(t), s.data.Questions[t.ID])
 		picked = append(picked, t)
 		reset = len(picked) > limit || size > maxBytes
 	}
@@ -111,7 +111,7 @@ func (s *Store) turns(stored *Session, picked []*Task, messages map[string][]Mes
 	for _, t := range picked {
 		tasks = append(tasks, s.view(t, positions))
 		session.Messages = append(session.Messages, messages[t.ID]...)
-		activities = append(activities, s.data.Activities[t.ID]...)
+		activities = append(activities, s.stepsLocked(t)...)
 		questions = append(questions, s.data.Questions[t.ID]...)
 	}
 	return &session, tasks, activities, questions

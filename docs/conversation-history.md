@@ -89,6 +89,45 @@ turn's `rev` in the same commit, which is what `since` relies on.
 The scan over the global turn order is linear in all turns. If it shows up with many large
 conversations, add a per-conversation index.
 
+## Storage
+
+Before 2026-11-30 mobd kept every turn's steps in memory and rewrote all of `state.json` on each
+change. With long agent turns (thousands of command steps of up to 16 KB of output each) that made
+`state.json` 68 MB on an office Mac and mobd's heap peak near 600 MB: every step update copied the
+turn's steps and encoded the whole state again. Steps now live in files, next to `state.json`:
+
+```
+<state folder>/                     the folder of statePath (macOS: ~/Library/Application Support/mob)
+  state.json                        conversations, turns, questions, collaboration: no steps
+  state.json.pre-history            the state before steps moved out (first start only), for going back
+  history/                          0700
+    <session-id>/
+      <task-id>.jsonl               a running turn's journal: one line {"activity": …} per step update
+      <task-id>.json                a finished turn's steps: {"version":1,"sessionId","taskId","activities":[…]}
+```
+
+- **A running turn:** each step update appends one line to its journal, changes the step in memory
+  and is published at once. `state.json` follows within 2 s (the turn's counters, message text,
+  usage), or at once after 1,000 pending changes. Turn status, questions, resume IDs, edits and
+  deletions save at once, as before.
+- **The turn ends:** its steps are written to `<task-id>.json` (temporary file, `fsync`, rename),
+  then the turn is saved as finished, then the journal is deleted and the steps leave memory. If
+  saving the turn fails, its steps stay in memory and the turn stays as it was.
+- **Reading:** finished turns' steps are read from their file when a conversation, a history page or
+  `/tasks/{id}` needs them, through a cache of about 32 MB. A missing file means no steps; a damaged
+  one is logged and shows none. The API is unchanged.
+- **Start:** a journal left by a stopped mobd is replayed (the last version of each step wins; a line
+  cut off by the crash is skipped) into the turn's file, and the turn is marked interrupted as
+  before. Steps still in an older `state.json` move to files, once, after keeping
+  `state.json.pre-history`. Going back to an older mobd shows past turns without steps; restoring
+  `state.json.pre-history` (with that mobd stopped) brings them back.
+- **Deleting a conversation** deletes its `history/<session-id>/` folder. Archiving keeps it.
+- mobd sets a soft heap limit of 256 MB (`GOMEMLIMIT` overrides it).
+
+Measured on a copy of that 68 MB state, for one turn of 1,000 steps (2,050 updates): the old store
+allocated 114 GB over 3 min 51 s with a 574 MB heap peak; this one 68 MB in 59 ms with an 18 MB
+peak. `state.json` went to 1 MB; the first start's move out peaked near 300 MB for about a second.
+
 ## Client contract (summary)
 
 Clients keep, per conversation: the turns they hold (by task ID, with `seq` and `rev`), the
@@ -113,6 +152,5 @@ oldest `seq` held, whether older turns exist, and `syncRev`.
 
 ## Follow-ups (not in this change)
 
-mobd keeps all history in memory and rewrites `state.json` on every change. Paging bounds what
-clients receive, not mobd's own cost; that needs its own change. One very large turn is still sent
-whole; splitting a turn's content is separate from turn paging.
+One very large turn is still sent whole; splitting a turn's content is separate from turn paging.
+A running turn's steps stay in memory until it ends.
