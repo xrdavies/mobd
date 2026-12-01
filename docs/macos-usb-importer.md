@@ -1,4 +1,5 @@
-Status: phase 1 built, 2026-11-29; ready for testing on a Mac with the development profile ([Test it](#test-it)).
+Status: phase 1 built, 2026-11-29; self-test passed on macOS 26.6.2, 2026-12-01; testing through mobd
+and with real devices next ([Test it](#test-it)).
 Apple granted `com.apple.developer.usb.host-controller-interface` to team 69GK3C9666 on 2026-11-28
 ([runbook](apple-usb-entitlement.md)). Not in releases yet (phase 2). Without a signed receiver,
 `mobd usb status` on a Mac says what is missing.
@@ -261,9 +262,19 @@ the [open questions](#open-questions-answered-in-phase-0).
 
 ### Open questions (answered in phase 0)
 
+Self-test on 2026-12-01, MacBook (Apple Silicon, macOS 26.6.2), receiver signed with the
+development profile and started from Terminal:
+
+- **Works.** macOS added an `AppleUSBUserHCI` controller with "Mob USB/IP loopback" on it, listed by
+  `ioreg -p IOUSB` and System Information like any other device.
+- **No root, no prompt.** The receiver ran as the logged-in user; macOS asked nothing.
+- **Running the bundle's executable directly is accepted** with its embedded profile (not through
+  `open`), at least from Terminal.
+
+Still open:
+
+- Whether a receiver started by mobd's launchd agent is accepted the same way (test step 3).
 - Minimum macOS version with `IOUSBHostControllerInterface`, and whether mobd's macOS 13+ floor
-  needs a USB-specific minimum.
-- Whether attaching needs root or any approval prompt.
-- Whether running the bundle's executable directly (not through `open`) is accepted with its
-  embedded profile when started by a launchd agent.
-- Speeds supported (high speed is enough for the first devices; super speed later).
+  needs a USB-specific minimum (only macOS 26 tested).
+- Speeds supported (high speed is enough for the first devices; super speed later), and real
+  devices (test step 4).
