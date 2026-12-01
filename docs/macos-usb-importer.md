@@ -1,5 +1,5 @@
-Status: phase 1 built, 2026-11-29; self-test passed on macOS 26.6.2, 2026-12-01; testing through mobd
-and with real devices next ([Test it](#test-it)).
+Status: phase 1 built, 2026-11-29; self-test passed on macOS 26.6.2, 2026-12-01; a shared Pixel 9a
+worked through mobd on macOS 26.5.2, 2026-12-02 ([Test it](#test-it)).
 Apple granted `com.apple.developer.usb.host-controller-interface` to team 69GK3C9666 on 2026-11-28
 ([runbook](apple-usb-entitlement.md)). Not in releases yet (phase 2). Without a signed receiver,
 `mobd usb status` on a Mac says what is missing.
@@ -271,9 +271,20 @@ development profile and started from Terminal:
 - **Running the bundle's executable directly is accepted** with its embedded profile (not through
   `open`), at least from Terminal.
 
+Through mobd on 2026-12-02, Mac Studio (macOS 26.5.2) receiving from Mob Desktop 0.7.2 on the
+MacBook:
+
+- **A receiver started by mobd's launchd agent is accepted** like one started from Terminal; no
+  prompt.
+- **Real device:** a Pixel 9a (ADB interface only, `adb kill-server` on the MacBook first) appeared
+  under `AppleUSBUserHCI`; `adb devices` on the Mac Studio listed it, asked on the phone to trust
+  the Mac Studio, then `adb shell` worked and a 20 MB push/pull round trip matched byte for byte at
+  about 8 MB/s.
+- Sharing from a Mac fails for devices macOS drives (a USB drive: "Interface 0 is in use by this
+  computer's driver"), as designed in [USB redirection](usb-redirection.md).
+
 Still open:
 
-- Whether a receiver started by mobd's launchd agent is accepted the same way (test step 3).
 - Minimum macOS version with `IOUSBHostControllerInterface`, and whether mobd's macOS 13+ floor
   needs a USB-specific minimum (only macOS 26 tested).
 - Speeds supported (high speed is enough for the first devices; super speed later), and real
