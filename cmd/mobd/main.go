@@ -39,7 +39,7 @@ import (
 const memoryLimit = 256 << 20
 
 // version is set from the release tag with -ldflags.
-var version = "0.7.0"
+var version = "0.7.1"
 
 const usage = `Usage: mobd <command> [options]
   init       Create ~/.mobd/config.json (never overwrite)
