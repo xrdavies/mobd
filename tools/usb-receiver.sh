@@ -40,7 +40,8 @@ fi
 decoded=$(mktemp)
 trap 'rm -f "$decoded" "${entitlements:-}"' EXIT
 security cms -D -i "$profile" > "$decoded"
-plutil -extract "Entitlements.$entitlement" raw "$decoded" >/dev/null 2>&1 ||
+# The key has dots, which plutil -extract reads as a path: escape them.
+plutil -extract "Entitlements.${entitlement//./\\.}" raw "$decoded" >/dev/null 2>&1 ||
 	{ echo "$profile does not grant $entitlement: regenerate it after enabling the capability (docs/apple-usb-entitlement.md, step 5)" >&2; exit 1; }
 team=$(plutil -extract TeamIdentifier.0 raw "$decoded")
 expires=$(plutil -extract ExpirationDate raw "$decoded")
