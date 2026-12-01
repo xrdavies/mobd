@@ -218,6 +218,10 @@ After [your steps 1–6](apple-usb-entitlement.md#after-approval-your-steps) (Ap
 certificate, the test Mac registered, `Mob_USB_Development.provisionprofile` on it). On the test Mac,
 in the mobd repository on the latest main:
 
+`tools/usb-selftest.sh PATH/TO/Mob_USB_Development.provisionprofile` runs steps 1 and 2: it checks
+the Mac, the tools, the profile and the certificate first, then builds, signs, runs the self-test
+and saves a report (`usb-selftest-*.txt`, with the system log around the test).
+
 1. **Build and sign the receiver:**
 
    ```bash

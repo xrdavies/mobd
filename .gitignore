@@ -27,3 +27,4 @@ scripts/
 *.swp
 *.swo
 *~
+usb-selftest-*.txt
