@@ -1,8 +1,8 @@
-# macOS USB receiver
-
-Status: design, 2026-11-28; not built. Apple granted `com.apple.developer.usb.host-controller-interface`
-to team 69GK3C9666 on 2026-11-28 ([runbook](apple-usb-entitlement.md)). Waiting for the App ID and
-development profile: [your steps](apple-usb-entitlement.md#after-approval-your-steps), 1–6.
+Status: phase 1 built, 2026-11-29; self-test passed on macOS 26.6.2, 2026-12-01; a shared Pixel 9a
+worked through mobd on macOS 26.5.2, 2026-12-02 ([Test it](#test-it)).
+Apple granted `com.apple.developer.usb.host-controller-interface` to team 69GK3C9666 on 2026-11-28
+([runbook](apple-usb-entitlement.md)). Not in releases yet (phase 2). Without a signed receiver,
+`mobd usb status` on a Mac says what is missing.
 
 Part of [USB redirection](usb-redirection.md), which stays the contract (API, sessions, tunnel,
 authorization). This document only adds the macOS side of importing.
@@ -193,11 +193,99 @@ like Linux's `TestEndToEndThroughTheHelper`, using the same emulated device (`12
    drive with checksums and safe unmount (acceptance list in [USB redirection](usb-redirection.md#milestones-and-acceptance)).
    Then the site's USB page and support matrix.
 
+### What is built (phase 1)
+
+| Piece | File |
+| --- | --- |
+| USB/IP client: URBs over the imported socket, replies matched, unlink on cancel | `internal/usbip/client.go` |
+| Transfer engine: control stages, bulk and interrupt, pause, reset, halt on error | `internal/usbhost/engine.go` |
+| Controller, port, device and endpoint commands (Apple's state machines), frame clock | `internal/usbhost/controller_darwin.{m,go}` |
+| mobd ⇄ receiver protocol and the receiver's attach/detach | `internal/usbhost/protocol.go`, `receiver.go` |
+| The receiver program (`serve`, `selftest`) | `cmd/mobd-usb` |
+| mobd's importer: finds, checks, starts and stops the receiver | `internal/usb/importer_darwin.go` |
+| Build and signing of `bin/MobUSB.app` | `make usb-receiver`, `tools/usb-receiver.sh` |
+
+Tested without Apple's hardware path: every piece above against mobd's emulated loopback device
+(unit tests, race detector), and the importer against a real receiver process. Not tested yet: macOS
+itself enumerating a device, which needs the signed receiver.
+
+Limits of this phase: isochronous transfers are refused (as designed); a transfer paused by macOS
+is unlinked and sent again, so an OUT transfer the device already took could be sent twice; mounted
+volumes do not block a detach yet (`Busy`); intel Macs are not built.
+
+### Test it
+
+After [your steps 1–6](apple-usb-entitlement.md#after-approval-your-steps) (App ID, Apple Development
+certificate, the test Mac registered, `Mob_USB_Development.provisionprofile` on it). On the test Mac,
+in the mobd repository on the latest main:
+
+`tools/usb-selftest.sh PATH/TO/Mob_USB_Development.provisionprofile` runs steps 1 and 2: it checks
+the Mac, the tools, the profile and the certificate first, then builds, signs, runs the self-test
+and saves a report (`usb-selftest-*.txt`, with the system log around the test).
+
+1. **Build and sign the receiver:**
+
+   ```bash
+   security find-identity -v -p codesigning     # copy the "Apple Development: …" name
+   make usb-receiver USB_SIGN_IDENTITY="Apple Development: Your Name (XXXXXXXXXX)" \
+     USB_PROFILE=~/Projects/mob-project/profiles/Mob_USB_Development.provisionprofile
+   codesign -d --entitlements - bin/MobUSB.app  # lists com.apple.developer.usb.host-controller-interface
+   ```
+
+   It stops with a clear message if the profile lacks the entitlement.
+2. **Self-test, no other computer needed:**
+
+   ```bash
+   bin/MobUSB.app/Contents/MacOS/mobd-usb selftest 30
+   ```
+
+   Expected: `macOS created the device`, then `ok: macOS lists "Mob USB/IP loopback"`. While it waits,
+   **System Information → USB** shows "Mob USB/IP loopback" (1209:0001). If macOS asks to allow
+   anything, allow it and note what it asked.
+3. **Through mobd:** install the receiver next to mobd and restart it:
+
+   ```bash
+   make install-usb-receiver      # ~/.local/lib/mobd/MobUSB.app
+   mobd restart
+   mobd usb status                # USB import: ready
+   ```
+
+   The installed mobd must be a build of this branch or later (`make build SIGN_IDENTITY=…`, then
+   copy `bin/mobd` to `~/.local/bin`, as in [dev signing](dev-signing.md)).
+4. **Share a real device:** in Mob Desktop on another computer, share a debug probe or serial board
+   with this Mac. The share shows connected, with a local bus ID like `usb-1a2b3c4d-1`, and the device
+   appears in System Information → USB. Try its tool (`ls /dev/cu.*` for a serial board, `openocd`,
+   `dfu-util -l`). Stop sharing: the device disappears.
+
+Send back: the self-test output, `mobd usb status`, and lines with `usb` from `mobd logs`. They answer
+the [open questions](#open-questions-answered-in-phase-0).
+
 ### Open questions (answered in phase 0)
 
+Self-test on 2026-12-01, MacBook (Apple Silicon, macOS 26.6.2), receiver signed with the
+development profile and started from Terminal:
+
+- **Works.** macOS added an `AppleUSBUserHCI` controller with "Mob USB/IP loopback" on it, listed by
+  `ioreg -p IOUSB` and System Information like any other device.
+- **No root, no prompt.** The receiver ran as the logged-in user; macOS asked nothing.
+- **Running the bundle's executable directly is accepted** with its embedded profile (not through
+  `open`), at least from Terminal.
+
+Through mobd on 2026-12-02, Mac Studio (macOS 26.5.2) receiving from Mob Desktop 0.7.2 on the
+MacBook:
+
+- **A receiver started by mobd's launchd agent is accepted** like one started from Terminal; no
+  prompt.
+- **Real device:** a Pixel 9a (ADB interface only, `adb kill-server` on the MacBook first) appeared
+  under `AppleUSBUserHCI`; `adb devices` on the Mac Studio listed it, asked on the phone to trust
+  the Mac Studio, then `adb shell` worked and a 20 MB push/pull round trip matched byte for byte at
+  about 8 MB/s.
+- Sharing from a Mac fails for devices macOS drives (a USB drive: "Interface 0 is in use by this
+  computer's driver"), as designed in [USB redirection](usb-redirection.md).
+
+Still open:
+
 - Minimum macOS version with `IOUSBHostControllerInterface`, and whether mobd's macOS 13+ floor
-  needs a USB-specific minimum.
-- Whether attaching needs root or any approval prompt.
-- Whether running the bundle's executable directly (not through `open`) is accepted with its
-  embedded profile when started by a launchd agent.
-- Speeds supported (high speed is enough for the first devices; super speed later).
+  needs a USB-specific minimum (only macOS 26 tested).
+- Speeds supported (high speed is enough for the first devices; super speed later), and real
+  devices (test step 4).

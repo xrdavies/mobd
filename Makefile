@@ -4,10 +4,12 @@ GO      ?= go
 BIN     ?= bin/mobd
 ARGS    ?=
 SIGN_IDENTITY ?=
+USB_SIGN_IDENTITY ?=
+USB_PROFILE ?=
 
 .DEFAULT_GOAL := help
 .PHONY: help build test race vet fmt check clean \
-	init serve start stop restart status logs version release release-patch release-minor release-major release-test
+	usb-receiver install-usb-receiver init serve start stop restart status logs version release release-patch release-minor release-major release-test
 
 help: ## List targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -17,6 +19,17 @@ help: ## List targets
 build: ## Build mobd into bin/mobd (SIGN_IDENTITY=... signs it so macOS grants survive rebuilds)
 	$(GO) build -o $(BIN) ./cmd/mobd
 	@if [ -n "$(SIGN_IDENTITY)" ]; then tools/devsign.sh "$(SIGN_IDENTITY)" $(BIN); fi
+
+usb-receiver: ## Build bin/MobUSB.app, the macOS USB receiver (USB_SIGN_IDENTITY= and USB_PROFILE= to sign it for the entitlement)
+	tools/usb-receiver.sh "$(USB_SIGN_IDENTITY)" "$(USB_PROFILE)"
+
+install-usb-receiver: ## Copy bin/MobUSB.app to ~/.local/lib/mobd, where the installed mobd looks for it
+	@test -d bin/MobUSB.app || { echo "run make usb-receiver first"; exit 1; }
+	mkdir -p $(HOME)/.local/lib/mobd
+	rm -rf $(HOME)/.local/lib/mobd/MobUSB.app.new
+	cp -R bin/MobUSB.app $(HOME)/.local/lib/mobd/MobUSB.app.new
+	rm -rf $(HOME)/.local/lib/mobd/MobUSB.app
+	mv $(HOME)/.local/lib/mobd/MobUSB.app.new $(HOME)/.local/lib/mobd/MobUSB.app
 
 test: ## Run Go tests
 	$(GO) test ./...
