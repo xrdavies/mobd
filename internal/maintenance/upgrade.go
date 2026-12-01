@@ -45,7 +45,7 @@ type Upgrader struct {
 	Current string // its version
 	Cache   string // where verified downloads are kept (~/.mobd/upgrade)
 	Client  *http.Client
-	// Verify checks the extracted binary's signature; nil uses the platform check.
+	// Verify checks the extracted binary's (or MobUSB.app's) signature; nil uses the platform check.
 	Verify func(path string) error
 }
 
@@ -109,6 +109,10 @@ type manifest struct {
 	Notes     string `json:"notes"`
 	Platforms map[string]struct {
 		SHA256 string `json:"sha256"`
+		// USB is the macOS USB receiver's archive (receiver.go), in releases since it shipped.
+		USB *struct {
+			SHA256 string `json:"sha256"`
+		} `json:"usb"`
 	} `json:"platforms"`
 }
 
@@ -181,7 +185,8 @@ func Newer(a, b string) bool {
 }
 
 // Prepare downloads and verifies version ("" = latest) while mobd keeps serving, and returns the
-// verified binary. A verified download is kept and reused.
+// verified binary; on macOS its USB receiver is verified next to it, for Swap. A verified download
+// is kept and reused.
 func (u Upgrader) Prepare(ctx context.Context, version string) (string, string, error) {
 	if reason := u.Blocked(); reason != "" {
 		return "", "", errors.New(reason)
@@ -254,6 +259,10 @@ func (u Upgrader) Prepare(ctx context.Context, version string) (string, string, 
 		os.RemoveAll(dir)
 		return "", "", err
 	}
+	if err := u.prepareReceiver(ctx, rel, key, arch, dir); err != nil {
+		os.RemoveAll(dir)
+		return "", "", err
+	}
 	os.Remove(archive)
 	return bin, version, os.WriteFile(filepath.Join(dir, "verified"), nil, 0o600)
 }
@@ -321,8 +330,9 @@ func (u Upgrader) versionIs(bin, version string) error {
 	return nil
 }
 
-// verifySignature: on macOS the new binary must carry the same Developer ID team as the installed
-// one (install.sh pins the team the same way); Linux releases are checked by SHA-256 only.
+// verifySignature: on macOS the new binary (or USB receiver) must carry the same Developer ID team
+// as the installed mobd (install.sh pins the team the same way); Linux releases are checked by
+// SHA-256 only.
 func (u Upgrader) verifySignature(bin string) error {
 	if runtime.GOOS != "darwin" {
 		return nil
@@ -331,7 +341,11 @@ func (u Upgrader) verifySignature(bin string) error {
 	if err != nil {
 		return err
 	}
-	req := fmt.Sprintf(`=anchor apple generic and identifier "com.xrdavies.mobd" and certificate leaf[subject.OU] = "%s" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`, team)
+	id := "com.xrdavies.mobd"
+	if filepath.Base(bin) == ReceiverApp {
+		id = receiverID
+	}
+	req := fmt.Sprintf(`=anchor apple generic and identifier "%s" and certificate leaf[subject.OU] = "%s" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`, id, team)
 	if out, err := exec.Command("/usr/bin/codesign", "--verify", "--strict", "-R", req, bin).CombinedOutput(); err != nil {
 		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -348,8 +362,14 @@ func teamID(exe string) (string, error) {
 	return "", errors.New("not signed with a Developer ID")
 }
 
-// Swap puts the verified binary in place of Exe, keeping the old one as Exe+".previous".
+// Swap puts the verified binary in place of Exe, keeping the old one as Exe+".previous". A USB
+// receiver Prepare verified next to bin is installed first (receiver.go).
 func Swap(exe, bin string) error {
+	if app := filepath.Join(filepath.Dir(bin), ReceiverApp); fileExists(app) {
+		if err := installReceiver(exe, app); err != nil {
+			return fmt.Errorf("install the USB receiver: %w", err)
+		}
+	}
 	staged := exe + ".new"
 	in, err := os.Open(bin)
 	if err != nil {
@@ -376,8 +396,16 @@ func Swap(exe, bin string) error {
 	return os.Rename(staged, exe)
 }
 
-// Unswap restores the binary Swap kept.
-func Unswap(exe string) error { return os.Rename(exe+".previous", exe) }
+// Unswap restores the binary (and USB receiver) Swap kept.
+func Unswap(exe string) error {
+	unswapReceiver(exe)
+	return os.Rename(exe+".previous", exe)
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
 
 func copyFile(from, to string) error {
 	data, err := os.ReadFile(from)

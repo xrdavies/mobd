@@ -104,6 +104,49 @@ jobs:
           cp LICENSE dist/mobd/LICENSE
           cp README.md dist/mobd/README.md
           COPYFILE_DISABLE=1 tar -czf "release-assets/mobd_${RELEASE_VERSION}_darwin_arm64.tar.gz" -C dist/mobd mobd LICENSE README.md
+      # The USB receiver (docs/macos-usb-importer.md): its own archive, since mobd upgrade before
+      # this release accepts only LICENSE, README.md and mobd in mobd's.
+      - name: Sign, notarize and package the USB receiver
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          MOBD_USB_PROFILE_BASE64: ${{ secrets.MOBD_USB_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$MOBD_USB_PROFILE_BASE64"
+          profile="$RUNNER_TEMP/Mob_USB_Developer_ID.provisionprofile"
+          printf '%s' "$MOBD_USB_PROFILE_BASE64" | base64 --decode > "$profile"
+          security cms -D -i "$profile" > "$RUNNER_TEMP/usb-profile.plist"
+          test "$(plutil -extract TeamIdentifier.0 raw "$RUNNER_TEMP/usb-profile.plist")" = "$APPLE_TEAM_ID"
+          # A Developer ID profile has no device list; a development one would run on its Macs only.
+          if plutil -extract ProvisionedDevices raw "$RUNNER_TEMP/usb-profile.plist" >/dev/null 2>&1; then
+            echo "MOBD_USB_PROFILE_BASE64 is a development profile; use the Developer ID one" >&2
+            exit 1
+          fi
+          echo "USB profile expires $(plutil -extract ExpirationDate raw "$RUNNER_TEMP/usb-profile.plist")"
+          APP=dist/MobUSB.app tools/usb-receiver.sh "$APPLE_SIGNING_IDENTITY" "$profile"
+          app=dist/MobUSB.app
+          codesign --verify --strict --verbose=2 -R "=anchor apple generic and identifier \"com.xrdavies.mobd.usb\" and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" "$app"
+          codesign -d --entitlements - --xml "$app" | grep -q com.apple.developer.usb.host-controller-interface
+          # macOS kills a program at launch when its profile does not match its signature or
+          # entitlements; with no arguments mobd-usb prints its usage and exits with 2.
+          set +e
+          "$app/Contents/MacOS/mobd-usb"
+          status=$?
+          set -e
+          test "$status" -eq 2
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/usb-notarize.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/usb-notarize.zip" \
+            --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
+            --wait --timeout 30m --output-format json > "$RUNNER_TEMP/usb-notary.json"
+          jq -e '.status == "Accepted"' "$RUNNER_TEMP/usb-notary.json"
+          xcrun stapler staple "$app"
+          codesign --verify --strict --verbose=2 "$app"
+          COPYFILE_DISABLE=1 tar -czf "release-assets/mobd-usb_${RELEASE_VERSION}_darwin_arm64.tar.gz" -C dist MobUSB.app
+          rm -f "$profile"
       - uses: actions/upload-artifact@v7
         with:
           name: mobd-release-darwin

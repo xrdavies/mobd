@@ -1,16 +1,22 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"runtime"
+	"time"
 
+	"github.com/xrdavies/mobd/internal/config"
+	"github.com/xrdavies/mobd/internal/maintenance"
 	"github.com/xrdavies/mobd/internal/usb"
 )
 
 // usbCommand is `mobd usb`: whether this computer can import shared USB devices, and setting up
-// the root helper that attaches them (docs/usb-redirection.md).
+// what attaches them: the root helper on Linux (docs/usb-redirection.md), the USB receiver app on
+// macOS (docs/macos-usb-importer.md).
 func usbCommand(args []string) error {
 	sub := "status"
 	if len(args) > 0 {
@@ -29,6 +35,9 @@ func usbCommand(args []string) error {
 		}
 		return nil
 	case "setup", "remove":
+		if runtime.GOOS == "darwin" {
+			return macReceiver(sub == "setup")
+		}
 		uid, err := usb.SetupUser()
 		if err != nil {
 			return err
@@ -53,4 +62,30 @@ func usbHelper(args []string) error {
 		return errors.New("usage: mobd usb-helper --uid UID (run by `sudo mobd usb setup`)")
 	}
 	return usb.RunHelper(*uid, usb.HelperSocket(*uid))
+}
+
+// macReceiver installs this version's USB receiver from its release, as mobd upgrade does, or
+// removes it. No sudo: it lives next to mobd.
+func macReceiver(install bool) error {
+	if !install {
+		path := maintenance.ReceiverPath(executablePath())
+		if err := os.RemoveAll(path); err != nil {
+			return err
+		}
+		fmt.Fprintf(cliOut, "Removed the USB receiver (%s)\n", path)
+		return nil
+	}
+	dir, err := config.Dir()
+	if err != nil {
+		return err
+	}
+	u := upgrader(dir)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	path, err := u.InstallReceiver(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(cliOut, "Installed the USB receiver to %s\n", path)
+	return nil
 }

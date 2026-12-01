@@ -6,15 +6,20 @@
 #   tools/usb-receiver.sh IDENTITY PROFILE        signed with IDENTITY (an "Apple Development: …"
 #                                                 certificate) and the development PROFILE
 #                                                 (docs/apple-usb-entitlement.md, steps 3–6)
+#
+# The release workflow passes its Developer ID identity and profile, with RELEASE_VERSION (the
+# bundle's version) and APP=dist/MobUSB.app; it adds a secure timestamp for notarization.
 set -euo pipefail
 identity=${1:-} profile=${2:-}
-app=bin/MobUSB.app
+app=${APP:-bin/MobUSB.app}
 entitlement=com.apple.developer.usb.host-controller-interface
-version=$(sed -n 's/^var version = "\(.*\)"/\1/p' cmd/mobd/main.go)
+version=${RELEASE_VERSION:-$(sed -n 's/^var version = "\(.*\)"/\1/p' cmd/mobd/main.go)}
+timestamp=--timestamp=none
+[ -z "${RELEASE_VERSION:-}" ] || timestamp=--timestamp
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
-CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -o "$app/Contents/MacOS/mobd-usb" ./cmd/mobd-usb
+CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o "$app/Contents/MacOS/mobd-usb" ./cmd/mobd-usb
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -56,7 +61,7 @@ cat > "$entitlements" <<PLIST
 	<key>com.apple.developer.team-identifier</key><string>$team</string>
 </dict></plist>
 PLIST
-codesign --force --options runtime --entitlements "$entitlements" --sign "$identity" "$app"
+codesign --force "$timestamp" --options runtime --entitlements "$entitlements" --sign "$identity" "$app"
 codesign --verify --strict --verbose=1 "$app"
 echo "Built $app for team $team (profile expires $expires)."
 echo "Check:   codesign -d --entitlements - $app"

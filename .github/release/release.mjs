@@ -30,7 +30,9 @@ export function prepareDistribution(assets, output, options) {
   const stem = `mobd_${v}_darwin_arm64`;
   // Linux, every architecture: tarballs for install.sh, Debian packages for apt.
   const linux = { 'linux-x86_64': 'amd64', 'linux-aarch64': 'arm64' };
-  const names = [`${stem}.tar.gz`, ...Object.values(linux).flatMap(arch => [`mobd_${v}_linux_${arch}.tar.gz`, `mobd_${v}_${arch}.deb`])];
+  // macOS: mobd, and its USB receiver (MobUSB.app) for mobd upgrade and install.sh to add.
+  const usb = `mobd-usb_${v}_darwin_arm64.tar.gz`;
+  const names = [`${stem}.tar.gz`, usb, ...Object.values(linux).flatMap(arch => [`mobd_${v}_linux_${arch}.tar.gz`, `mobd_${v}_${arch}.deb`])];
   const windows = `mobd_${v}_windows_amd64.zip`;
   if (options.windows) names.push(windows);
   const put = (key, data) => {
@@ -46,7 +48,7 @@ export function prepareDistribution(assets, output, options) {
   }
   const payload = `${stem}.tar.gz`;
   const asset = name => ({ url: `${base}/${prefix}/${name}`, sha256: hashes[name] });
-  const platforms = { 'darwin-aarch64': asset(payload) };
+  const platforms = { 'darwin-aarch64': { ...asset(payload), usb: asset(usb) } };
   for (const [key, arch] of Object.entries(linux)) {
     platforms[key] = { ...asset(`mobd_${v}_linux_${arch}.tar.gz`), deb: asset(`mobd_${v}_${arch}.deb`) };
   }

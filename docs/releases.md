@@ -8,9 +8,9 @@
 最新稳定版本以 [latest.json](https://dl.mymob.dev/mobd/latest.json) 为准。
 普通用户直接看[安装和升级](#4-安装和升级)；以下 GitHub/Cloudflare 配置面向维护者。
 
-USB 重定向仍是[方案草稿](usb-redirection.md)。未来 macOS 导入端需按
-[Apple USB entitlement 申请文档](apple-usb-entitlement.md)取得授权，并验证带 profile 的
-组件打包和签名方式；现有 Developer ID 证书、公证及单文件安装流程不自动满足此要求。
+macOS 的 USB 接收端（`MobUSB.app`，[设计](macos-usb-importer.md)）带 Apple 授予的
+entitlement 和 Developer ID profile（`release` 环境 secret `MOBD_USB_PROFILE_BASE64`，见
+[Apple USB entitlement 文档](apple-usb-entitlement.md)第 7–8 步）。profile 过期前需重新生成并更新该 secret。
 
 ## 1. 准备 Cloudflare R2
 
@@ -121,15 +121,19 @@ Actions 中执行。本地可先运行 `make check`；只测试发布工具使�
 填写已存在的稳定标签。
 `.github/workflows/release.yml` 将标签解析为确切提交，运行 Go vet/test，以 CGO
 构建 arm64 二进制并注入版本；验证版本和架构后，执行 Developer ID 签名、Apple
-公证和签名验证，打包 `mobd`、LICENSE、README，并生成 `SHA256SUMS` 和草稿 Release。
+公证和签名验证，打包 `mobd`、LICENSE、README；再用 Developer ID profile 签名、公证并 staple
+USB 接收端 `MobUSB.app`，单独打包；然后生成 `SHA256SUMS` 和草稿 Release。
 每个版本都同时发布 macOS 和 Linux。Linux 任务在 Ubuntu 22.04（amd64 与 arm64 runner，glibc 2.35）
 上运行 vet/test，以 CGO 链接系统 GStreamer 构建，再由 `packaging/linux/build.sh` 打包；任一平台失败
 都不会创建草稿。R2 发布要求四个 Linux 文件齐全，`release.json` 包含 `darwin-aarch64`、
 `linux-x86_64` 和 `linux-aarch64`。
-Release 上传：`mobd_<版本>_darwin_arm64.tar.gz`、`SHA256SUMS`，以及
+Release 上传：`mobd_<版本>_darwin_arm64.tar.gz`、`mobd-usb_<版本>_darwin_arm64.tar.gz`、`SHA256SUMS`，以及
 `mobd_<版本>_linux_amd64.tar.gz`、`mobd_<版本>_linux_arm64.tar.gz`、`mobd_<版本>_amd64.deb`、
 `mobd_<版本>_arm64.deb`。
 归档保留 `LICENSE` 和 `README.md`；安装脚本校验这三个条目，但只安装 `mobd`。
+USB 接收端单独成包（`release.json` 的 `platforms.darwin-aarch64.usb`），因为 0.6.x 及更早的
+`mobd upgrade` 只接受上述三个条目；macOS 上安装脚本和 `mobd upgrade` 校验后把它装到
+`~/.local/lib/mobd/MobUSB.app`。
 Node.js 用于发布脚本及分发测试；用户运行二进制不需要 Node.js 或 Go。
 
 在另一台 Apple Silicon Mac 上试装，并确认已发布的 Mob 客户端能与它配对、对话、打开实时桌面。
@@ -189,6 +193,7 @@ gh workflow run publish-r2.yml --repo xrdavies/mobd --ref main \
 mobd/
   v0.1.0/
     mobd_0.1.0_darwin_arm64.tar.gz
+    mobd-usb_0.1.0_darwin_arm64.tar.gz   (macOS USB 接收端，较新版本才有)
     mobd_0.1.0_linux_*.tar.gz, mobd_0.1.0_*.deb
     SHA256SUMS
     release.json

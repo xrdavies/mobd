@@ -237,12 +237,12 @@ Do not modify today's release signing configuration merely to declare the key.
 | --- | --- |
 | Application owner | mobd maintainers / developer-account owner |
 | Team ID | `69GK3C9666` (the Team ID the published installer, dl.mymob.dev/mobd/install.sh, checks mobd's signature against) |
-| Importer Bundle ID and packaging | Proposed `com.xrdavies.mobd.usb`, helper app bundle launched by mobd; not built yet |
+| Importer Bundle ID and packaging | `com.xrdavies.mobd.usb`, `MobUSB.app` launched by mobd; in releases from the first one after 2026-12-02 ([packaging](macos-usb-importer.md#packaging-install-upgrade-removal)) |
 | Submission date / Feedback ID | 2026-11-10, FB25504649 (Feedback Assistant) |
-| Apple approval and distribution profile | Entitlement granted to the team 2026-11-28 (FB25504649); App ID and profiles: [your steps](#after-approval-your-steps), not done yet; release gate remains open |
-| Development profile (test Macs) | Not created |
-| Developer ID profile, expiry | Not created |
-| Clean-machine device import test | Not performed |
+| Apple approval and distribution profile | Entitlement granted to the team 2026-11-28 (FB25504649); App ID `com.xrdavies.mobd.usb` and both profiles created |
+| Development profile (test Macs) | `Mob USB Development`: MacBook, Mac Studio, M4002; expires 2027-12-01 |
+| Developer ID profile, expiry | `Mob USB Developer ID`, in the `release` secret `MOBD_USB_PROFILE_BASE64`; the release job prints its expiry |
+| Clean-machine device import test | Development builds: emulated device and a Pixel 9a over adb, 2026-12-01/02; a release install: not yet |
 
 Approval is not guaranteed and does not establish device compatibility. macOS
 import remains unavailable until both authorization and real-device acceptance

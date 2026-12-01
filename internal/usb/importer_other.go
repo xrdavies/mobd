@@ -10,7 +10,7 @@ import (
 	"github.com/xrdavies/mobd/internal/usbip"
 )
 
-// NewImporter has no importer outside Linux yet (docs/usb-redirection.md#milestones-and-acceptance).
+// NewImporter has no importer outside Linux and macOS yet (docs/usb-redirection.md#milestones-and-acceptance).
 func NewImporter() Importer { return none{} }
 
 type none struct{}
@@ -18,10 +18,7 @@ type none struct{}
 var errUnsupported = errors.New(unsupported())
 
 func unsupported() string {
-	if runtime.GOOS == "darwin" {
-		return "importing USB devices on macOS needs Apple's USB host-controller entitlement, not available yet; Linux office computers support it"
-	}
-	return "importing USB devices is not supported on this system yet; Linux office computers support it"
+	return "importing USB devices is not supported on " + runtime.GOOS + " yet; Linux and macOS office computers support it"
 }
 
 func (none) Backend() string                       { return "" }

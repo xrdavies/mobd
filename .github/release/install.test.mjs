@@ -19,8 +19,11 @@ function fixture(t) {
   script('pgrep', 'exit 1');
   script('codesign', `
 [ "$1" = --verify ] && [ "$2" = --strict ] && [ "$3" = --verbose=2 ] && [ "$4" = -R ] || exit 1
-[ "$5" = '=anchor apple generic and identifier "com.xrdavies.mobd" and certificate leaf[subject.OU] = "A123456789" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' ] || { echo 'invalid requirement specification' >&2; exit 1; }
-[ -f "$6" ] && [ "\${TEST_BAD_SIGNATURE:-0}" != 1 ]
+case "$6" in
+  */MobUSB.app) id=com.xrdavies.mobd.usb; [ -f "$6/Contents/MacOS/mobd-usb" ] || exit 1; [ "\${TEST_BAD_USB_SIGNATURE:-0}" != 1 ] || exit 1 ;;
+  *) id=com.xrdavies.mobd; [ -f "$6" ] && [ "\${TEST_BAD_SIGNATURE:-0}" != 1 ] || exit 1 ;;
+esac
+[ "$5" = '=anchor apple generic and identifier "'"$id"'" and certificate leaf[subject.OU] = "A123456789" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' ] || { echo 'invalid requirement specification' >&2; exit 1; }
 `);
   script('curl', 'while [ "$#" -gt 0 ]; do case "$1" in https://*) url="$1" ;; -o) shift; dest="$1" ;; esac; shift; done\ncp "$TEST_DOWNLOADS/${url##*/}" "$dest"');
   writeFileSync(join(bin, 'plutil'), `#!${process.execPath}\nconst fs=require('fs'); const args=process.argv.slice(2); let v=JSON.parse(fs.readFileSync(args.at(-1),'utf8')); for(const k of args[1].split('.')) v=v[k]; process.stdout.write(String(v));\n`, { mode: 0o755 });
@@ -29,13 +32,20 @@ function fixture(t) {
   writeFileSync(join(payload, 'README.md'), 'readme');
   const archive = join(downloads, 'mobd_1.2.3_darwin_arm64.tar.gz');
   execFileSync('tar', ['-czf', archive, '-C', payload, 'mobd', 'LICENSE', 'README.md'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
-  const manifest = { version: '1.2.3', platforms: { 'darwin-aarch64': { sha256: sha256(readFileSync(archive)) } } };
-  for (const name of ['latest.json', 'release.json']) writeFileSync(join(downloads, name), JSON.stringify(manifest));
+  const app = join(root, 'usb/MobUSB.app/Contents/MacOS');
+  mkdirSync(app, { recursive: true });
+  writeFileSync(join(app, 'mobd-usb'), 'receiver 1.2.3', { mode: 0o755 });
+  const usbArchive = join(downloads, 'mobd-usb_1.2.3_darwin_arm64.tar.gz');
+  execFileSync('tar', ['-czf', usbArchive, '-C', join(root, 'usb'), 'MobUSB.app'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  const manifest = { version: '1.2.3', platforms: { 'darwin-aarch64': { sha256: sha256(readFileSync(archive)), usb: { sha256: sha256(readFileSync(usbArchive)) } } } };
+  const publish = () => { for (const name of ['latest.json', 'release.json']) writeFileSync(join(downloads, name), JSON.stringify(manifest)); };
+  publish();
   const installer = join(root, 'install.sh');
   writeFileSync(installer, readFileSync(new URL('./install.sh', import.meta.url), 'utf8').replaceAll('@DOWNLOAD_BASE_URL@', 'https://download.example.com').replaceAll('@APPLE_TEAM_ID@', 'A123456789'));
   const installed = join(home, '.local/bin/mobd');
   const run = (extra = {}, args = []) => spawnSync('sh', [installer, ...args], { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}`, TEST_DOWNLOADS: downloads, ...extra } });
-  return { run, installed, home, downloads, archive };
+  const receiver = join(home, '.local/lib/mobd/MobUSB.app/Contents/MacOS/mobd-usb');
+  return { run, installed, home, downloads, archive, usbArchive, receiver, manifest, publish };
 }
 
 test('installer installs validated payload without changing existing configuration', t => {
@@ -46,6 +56,35 @@ test('installer installs validated payload without changing existing configurati
   assert.equal(result.status, 0, result.stderr);
   assert.equal(execFileSync(f.installed, ['--version'], { encoding: 'utf8' }).trim(), 'mobd 1.2.3');
   assert.equal(readFileSync(join(f.home, '.mobd/config.json'), 'utf8'), '{"listen":"127.0.0.1:8080"}');
+});
+
+test('installer adds the USB receiver next to mobd and replaces an older one', t => {
+  const f = fixture(t);
+  mkdirSync(join(f.home, '.local/lib/mobd/MobUSB.app/Contents/MacOS'), { recursive: true });
+  writeFileSync(f.receiver, 'receiver 1.2.2');
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(f.receiver, 'utf8'), 'receiver 1.2.3');
+  assert.match(result.stdout, /Installed its USB receiver/);
+});
+
+test('a release without the USB receiver installs mobd only', t => {
+  const f = fixture(t);
+  delete f.manifest.platforms['darwin-aarch64'].usb;
+  f.publish();
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(f.receiver), false);
+});
+
+test('a bad USB receiver stops the installation before anything changes', t => {
+  const f = fixture(t);
+  assert.notEqual(f.run({ TEST_BAD_USB_SIGNATURE: '1' }).status, 0);
+  assert.equal(existsSync(f.installed), false);
+  writeFileSync(f.usbArchive, 'corrupt archive');
+  assert.match(f.run().stderr, /Checksum mismatch/);
+  assert.equal(existsSync(f.installed), false);
+  assert.equal(existsSync(f.receiver), false);
 });
 
 test('checksum and signature failures preserve the installed executable', t => {
@@ -91,6 +130,7 @@ function linuxFixture(t, linux) {
     writeFileSync(join(assets, `mobd_1.2.3_${arch}.deb`), 'deb');
   }
   writeFileSync(join(assets, 'mobd_1.2.3_darwin_arm64.tar.gz'), 'mac');
+  writeFileSync(join(assets, 'mobd-usb_1.2.3_darwin_arm64.tar.gz'), 'mac usb');
   const manifest = prepareDistribution(assets, out, { version: '1.2.3', base: 'https://download.example.com', team: 'A123456789', date: '2026-10-14T00:00:00Z' }).mobd;
   const downloads = join(out, 'mobd/v1.2.3');
   if (!linux) {

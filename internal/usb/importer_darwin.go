@@ -76,10 +76,10 @@ func (i *macImporter) Backend() string { return "iousbhost" }
 func (i *macImporter) Ready() (bool, string) {
 	app := receiverPath()
 	if app == "" {
-		return false, "the USB receiver (MobUSB.app) is not installed next to mobd: reinstall mobd with its installer"
+		return false, "the USB receiver (MobUSB.app) is not installed: run `mobd usb setup` on this computer"
 	}
 	if out, err := exec.Command("/usr/bin/codesign", "--verify", "--strict", app).CombinedOutput(); err != nil {
-		return false, fmt.Sprintf("the USB receiver's signature is not valid (%s): reinstall mobd", firstLine(string(out)))
+		return false, fmt.Sprintf("the USB receiver's signature is not valid (%s): run `mobd usb setup` on this computer", firstLine(string(out)))
 	}
 	out, _ := exec.Command("/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", app).Output()
 	if !strings.Contains(string(out), hostControllerEntitlement) {
@@ -274,8 +274,9 @@ func (i *macImporter) stopWhenIdle() {
 	})
 }
 
-// macOS needs no setup step: the receiver comes with mobd.
-var errNoSetup = errors.New("macOS needs no USB setup: the USB receiver (MobUSB.app) is installed with mobd")
+// On macOS, mobd usb setup and remove install and remove the receiver (cmd/mobd/usb.go); there is
+// no root helper.
+var errNoSetup = errors.New("macOS has no USB helper: mobd usb setup installs the USB receiver")
 
 func SetupUser() (int, error)     { return 0, errNoSetup }
 func Setup(int, io.Writer) error  { return errNoSetup }

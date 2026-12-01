@@ -32,8 +32,8 @@ export PATH="$HOME/.local/bin:$PATH"
 
 Add the `export PATH=…` line to `~/.zshrc` to make it available in new terminals.
 The installer downloads the latest stable version from [the public manifest](https://dl.mymob.dev/mobd/latest.json),
-checks SHA-256 and the Apple signing identity, and installs only `mobd` into
-`~/.local/bin`. The archive also includes `LICENSE` and `README.md`.
+checks SHA-256 and the Apple signing identity, and installs `mobd` into `~/.local/bin` and its
+USB receiver (`MobUSB.app`) into `~/.local/lib/mobd`. The archive also includes `LICENSE` and `README.md`.
 No sudo, Go, Node.js, Python or source checkout is needed to install the binary.
 See the [release/installation guide](docs/releases.md#4-安装和升级) for a pinned version or custom directory.
 
@@ -72,6 +72,11 @@ and goes back to the previous version if the new one does not start. Configurati
 attachments and login startup are kept. Paired apps can do the same remotely
 ([remote maintenance](docs/remote-maintenance.md)). Versions without `mobd upgrade` (0.5.2 and older): stop
 mobd, rerun the installer, then `mobd start`.
+
+USB devices shared from Mob Desktop appear on this Mac as if plugged in here, through the USB
+receiver: mobd starts it when a device is shared and stops it a minute after the last one. It needs
+no sudo and no prompt. `mobd usb status` shows whether it is ready; `mobd usb setup` installs it
+when it is missing (after upgrading from 0.6 or older). [macOS USB importer](docs/macos-usb-importer.md).
 
 The background service is a per-user macOS LaunchAgent, not a root daemon. `start`
 rejects an already loaded service or occupied port. `restart` preserves login

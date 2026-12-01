@@ -19,7 +19,7 @@ function assetsDir(t, names) {
 const options = { version: '1.2.3', base: 'https://download.example.com', team: 'A123456789', date: '2026-10-14T00:00:00Z', notes: 'New release' };
 
 function fixture(t) {
-  const { assets, output } = assetsDir(t, ['mobd_1.2.3_darwin_arm64.tar.gz', ...LINUX_ASSETS]);
+  const { assets, output } = assetsDir(t, ['mobd_1.2.3_darwin_arm64.tar.gz', 'mobd-usb_1.2.3_darwin_arm64.tar.gz', ...LINUX_ASSETS]);
   return { output, manifests: prepareDistribution(assets, output, options) };
 }
 
@@ -43,6 +43,8 @@ test('manifests agree with payloads, pin the installer identity', t => {
   assert.match(platform.url, /\/mobd\/v1.2.3\/mobd_1.2.3_darwin_arm64.tar.gz$/);
   assert.equal(platform.sha256, sha256(readFileSync(join(output, 'mobd/v1.2.3/mobd_1.2.3_darwin_arm64.tar.gz'))));
   assert.equal(manifests.mobd.download.url, platform.url);
+  assert.match(platform.usb.url, /\/mobd\/v1.2.3\/mobd-usb_1.2.3_darwin_arm64.tar.gz$/);
+  assert.equal(platform.usb.sha256, sha256(readFileSync(join(output, 'mobd/v1.2.3/mobd-usb_1.2.3_darwin_arm64.tar.gz'))));
   for (const [key, arch] of [['linux-x86_64', 'amd64'], ['linux-aarch64', 'arm64']]) {
     const linux = manifests.mobd.platforms[key];
     assert.match(linux.url, new RegExp(`/mobd_1.2.3_linux_${arch}.tar.gz$`));
@@ -50,7 +52,7 @@ test('manifests agree with payloads, pin the installer identity', t => {
     assert.match(linux.deb.url, new RegExp(`/mobd_1.2.3_${arch}.deb$`));
     assert.equal(linux.deb.sha256, sha256(readFileSync(join(output, `mobd/v1.2.3/mobd_1.2.3_${arch}.deb`))));
   }
-  assert.equal(readFileSync(join(output, 'mobd/v1.2.3/SHA256SUMS'), 'utf8').split('\n').filter(Boolean).length, 5);
+  assert.equal(readFileSync(join(output, 'mobd/v1.2.3/SHA256SUMS'), 'utf8').split('\n').filter(Boolean).length, 6);
   const installer = readFileSync(join(output, 'mobd/v1.2.3/install.sh'), 'utf8');
   assert.ok(installer.includes("download_base='https://download.example.com'"));
   assert.ok(installer.includes("apple_team='A123456789'"));
@@ -59,14 +61,19 @@ test('manifests agree with payloads, pin the installer identity', t => {
 
 test('a release fails when any Linux file is missing', t => {
   for (const missing of LINUX_ASSETS) {
-    const { assets, output } = assetsDir(t, ['mobd_1.2.3_darwin_arm64.tar.gz', ...LINUX_ASSETS.filter(name => name !== missing)]);
+    const { assets, output } = assetsDir(t, ['mobd_1.2.3_darwin_arm64.tar.gz', 'mobd-usb_1.2.3_darwin_arm64.tar.gz', ...LINUX_ASSETS.filter(name => name !== missing)]);
     assert.throws(() => prepareDistribution(assets, output, options), /ENOENT/);
   }
 });
 
+test('a release fails without the macOS USB receiver', t => {
+  const { assets, output } = assetsDir(t, ['mobd_1.2.3_darwin_arm64.tar.gz', ...LINUX_ASSETS]);
+  assert.throws(() => prepareDistribution(assets, output, options), /mobd-usb_1.2.3_darwin_arm64.tar.gz/);
+});
+
 test('Windows publication requires its ZIP and includes its checksum in the manifest', t => {
   const windows = 'mobd_1.2.3_windows_amd64.zip';
-  const { assets, output } = assetsDir(t, ['mobd_1.2.3_darwin_arm64.tar.gz', ...LINUX_ASSETS]);
+  const { assets, output } = assetsDir(t, ['mobd_1.2.3_darwin_arm64.tar.gz', 'mobd-usb_1.2.3_darwin_arm64.tar.gz', ...LINUX_ASSETS]);
   assert.throws(() => prepareDistribution(assets, output, { ...options, windows: true }), /ENOENT/);
   writeFileSync(join(assets, windows), 'Windows ZIP fixture');
   const { mobd } = prepareDistribution(assets, output, { ...options, windows: true });

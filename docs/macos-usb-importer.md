@@ -1,8 +1,9 @@
 Status: phase 1 built, 2026-11-29; self-test passed on macOS 26.6.2, 2026-12-01; a shared Pixel 9a
 worked through mobd on macOS 26.5.2, 2026-12-02 ([Test it](#test-it)).
 Apple granted `com.apple.developer.usb.host-controller-interface` to team 69GK3C9666 on 2026-11-28
-([runbook](apple-usb-entitlement.md)). Not in releases yet (phase 2). Without a signed receiver,
-`mobd usb status` on a Mac says what is missing.
+([runbook](apple-usb-entitlement.md)). Phase 2 built, 2026-12-02: releases sign, notarize and ship
+the receiver; the first release with it is still to be checked on a clean Mac. Without a signed
+receiver, `mobd usb status` on a Mac says what is missing.
 
 Part of [USB redirection](usb-redirection.md), which stays the contract (API, sessions, tunnel,
 authorization). This document only adds the macOS side of importing.
@@ -91,14 +92,17 @@ Out: isochronous devices (audio, cameras) and hubs, as on Linux; Intel Macs; exp
   mobd's login agent may use the interface, and without root, is checked in phase 0; if root turns
   out to be needed, the fallback is a privileged helper like Linux's (`sudo mobd usb setup`).
 
-### D5. Shipped inside mobd's release, installed next to it
+### D5. Shipped with mobd's release in its own archive, installed next to it
 
-- **Options:** a separate download; inside Mob Desktop; inside mobd's macOS archive.
-- **Choice:** the macOS archive contains `MobUSB.app`; `install.sh` and `mobd upgrade` install it at
-  `~/.local/lib/mobd/MobUSB.app` (next to `--install-dir`) and replace it with mobd, as one version.
-  mobd looks for it there.
-- **Reason:** mobd and the receiver speak a private protocol and must match. One install and one
-  upgrade path; Linux archives are unchanged.
+- **Options:** inside Mob Desktop; inside mobd's macOS archive; a second archive in the same release.
+- **Choice:** a second archive, `mobd-usb_<version>_darwin_arm64.tar.gz` (only `MobUSB.app`), listed in
+  `release.json` as `platforms.darwin-aarch64.usb`. `install.sh` and `mobd upgrade` install it at
+  `~/.local/lib/mobd/MobUSB.app` (`<install-dir>/../lib/mobd`) with mobd, as one version; mobd looks
+  for it there. `mobd usb setup` downloads this version's receiver for a mobd that has none.
+- **Reason:** mobd and the receiver speak a private protocol and must match: one install and one
+  upgrade path. Not inside mobd's archive because `mobd upgrade` up to 0.6.x accepts only `LICENSE`,
+  `README.md` and `mobd` there, so upgrading from those versions would fail. They upgrade to mobd
+  alone; its status then says to run `mobd usb setup` (Desktop shows the command).
 
 ### D6. Signing: Developer ID profile in releases, development profile for testing
 
@@ -106,7 +110,7 @@ Out: isochronous devices (audio, cameras) and hubs, as on Linux; Intel Macs; exp
   sign the bundle with the Developer ID Application identity, hardened runtime, the one entitlement;
   the bundle is notarized like mobd. `install.sh` checks its signature (identifier
   `com.xrdavies.mobd.usb`, team `69GK3C9666`) before installing. Development builds use the Mac
-  Development profile and an Apple Development certificate on registered Macs (`make usb-helper`).
+  Development profile and an Apple Development certificate on registered Macs (`make usb-receiver`).
 - **Reason:** Apple's model for restricted entitlements; no SIP changes on any Mac, including
   test Macs, once the development profile exists ([macos-usb-development.md](macos-usb-development.md)
   becomes unnecessary).
@@ -115,8 +119,8 @@ Out: isochronous devices (audio, cameras) and hubs, as on Linux; Intel Macs; exp
 
 `GET /usb` and `mobd usb status` report backend `iousbhost` and ready only when: macOS has the
 interface, `MobUSB.app` is installed and its signature is valid, and the receiver starts. Otherwise
-the detail names the fix (update macOS; reinstall mobd). Nothing for the user to approve is expected;
-phase 0 confirms whether macOS asks for anything.
+the detail names the fix (`mobd usb setup` installs or repairs the receiver). Nothing for the user
+to approve: phase 0 found macOS asks nothing.
 
 ## Part 3: Design
 
@@ -160,20 +164,27 @@ its threading model come from the framework's headers and `usbip-macos`, checked
 
 ### Packaging, install, upgrade, removal
 
-- **Release CI (macOS job):** build `mobd-usb` (cgo, arm64), assemble the bundle, decode the profile
-  secret into `embedded.provisionprofile`, sign with `--options runtime --entitlements usb.entitlements`,
-  notarize together with mobd, add `MobUSB.app` to `mobd_<version>_darwin_arm64.tar.gz`. The job fails
-  if the secret is missing, so a release never ships without the receiver by accident.
-- **install.sh:** verifies the bundle's signature (requirement on identifier and team, like mobd),
-  installs it to `<install-dir>/../lib/mobd/MobUSB.app` atomically (stage, then rename).
-- **mobd upgrade:** replaces mobd and the bundle together; rolls back both if the new mobd fails.
-- **Removal:** `mobd uninstall` (and the docs' manual steps) delete the bundle too.
-- **Archives without the bundle** (old releases, dev builds): readiness says the receiver is not
-  installed.
+- **Release CI (macOS job, `.github/workflows/release.yml`):** decodes `MOBD_USB_PROFILE_BASE64`,
+  checks it is the team's Developer ID profile (no device list), builds and signs the bundle with
+  `tools/usb-receiver.sh` (Developer ID identity, hardened runtime, the entitlement, secure
+  timestamp), checks the signature requirement and the entitlement, runs `mobd-usb` once (macOS kills
+  a program whose profile does not match), notarizes and staples it, and packs
+  `mobd-usb_<version>_darwin_arm64.tar.gz`. It fails without the secret, and `release.mjs` fails
+  without the archive, so a release never ships without the receiver by accident.
+- **install.sh:** downloads and checks the receiver (checksum from `release.json`, only directories
+  and regular files inside `MobUSB.app`, signature requirement on identifier
+  `com.xrdavies.mobd.usb` and the pinned team) before installing anything, then installs it after
+  mobd (stage, then rename). A release without one installs mobd only.
+- **mobd upgrade:** `Prepare` verifies the receiver next to the new mobd with the same checks
+  (`internal/maintenance/receiver.go`); `Swap` installs it first, keeping `MobUSB.app.previous`;
+  `Unswap` (the new mobd did not start) puts it back.
+- **`mobd usb setup` / `remove` (macOS):** install this version's receiver from its release, or
+  delete it. No sudo. A development build is told to use `make usb-receiver`.
+- **Removal:** `mobd uninstall` keeps the binary on macOS, and the receiver with it.
 
 ### Development
 
-`make usb-helper SIGN_IDENTITY="Apple Development: …" USB_PROFILE=~/Projects/mob-project/profiles/Mob_USB_Development.provisionprofile`
+`make usb-receiver USB_SIGN_IDENTITY="Apple Development: …" USB_PROFILE=~/Projects/mob-project/profiles/Mob_USB_Development.provisionprofile`
 builds `bin/MobUSB.app`; `MOBD_USB_RECEIVER` points mobd at it. Tests: unit tests for the protocol and
 URB translation against a fake controller (any OS); an opt-in end-to-end test on a registered Mac,
 like Linux's `TestEndToEndThroughTheHelper`, using the same emulated device (`1209:0001` bulk loopback).
@@ -185,10 +196,11 @@ like Linux's `TestEndToEndThroughTheHelper`, using the same emulated device (`12
    not; whether a child of mobd's login agent may use the interface; any user approval; one
    controller per device. Results go in [Feasibility results](usb-redirection.md#feasibility-results)
    and may change D4 or D7.
-1. **Receiver and importer:** `cmd/mobd-usb`, `importer_darwin.go`, `make usb-helper`, tests; the
+1. **Receiver and importer:** `cmd/mobd-usb`, `importer_darwin.go`, `make usb-receiver`, tests; the
    emulated device moves data both ways through the API, as on Linux.
 2. **Release (needs your steps 7–8):** CI signing and notarization, archive, `install.sh`, `mobd
-   upgrade`, removal; then a clean Mac with SIP on installs a release and imports the emulated device.
+   upgrade`, `mobd usb setup`; built 2026-12-02. Left: a clean Mac with SIP on installs the first
+   release with it and imports the emulated device.
 3. **Real devices:** a serial board, a debug probe flash and verify, a DFU transition, then a USB
    drive with checksums and safe unmount (acceptance list in [USB redirection](usb-redirection.md#milestones-and-acceptance)).
    Then the site's USB page and support matrix.
@@ -285,7 +297,7 @@ MacBook:
 
 Still open:
 
-- Minimum macOS version with `IOUSBHostControllerInterface`, and whether mobd's macOS 13+ floor
-  needs a USB-specific minimum (only macOS 26 tested).
+- Older macOS: Apple documents `IOUSBHostControllerInterface` since macOS 10.15, so mobd's macOS 13
+  floor stays; only macOS 26 and 27 are tested.
 - Speeds supported (high speed is enough for the first devices; super speed later), and real
   devices (test step 4).

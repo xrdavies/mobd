@@ -97,6 +97,23 @@ main() {
   [ "$os" = linux ] || codesign --verify --strict --verbose=2 -R "=anchor apple generic and identifier \"com.xrdavies.mobd\" and certificate leaf[subject.OU] = \"$apple_team\" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" "$temp_dir/mobd"
   chmod 755 "$temp_dir/mobd"
   [ "$("$temp_dir/mobd" --version)" = "mobd $requested_version" ] || { printf 'Binary version mismatch.\n' >&2; return 1; }
+  # macOS: the USB receiver (MobUSB.app), in releases since it shipped; checked before anything is installed.
+  usb_expected=''
+  if [ "$os" = darwin ]; then
+    usb_expected=$(field "platforms.$platform.usb.sha256" "$temp_dir/release.json" 2>/dev/null || true)
+  fi
+  if [ -n "$usb_expected" ]; then
+    printf '%s\n' "$usb_expected" | grep -Eq '^[0-9a-f]{64}$' || { printf 'Invalid release checksum.\n' >&2; return 1; }
+    usb_archive="mobd-usb_${requested_version}_${archive_arch}.tar.gz"
+    fetch "$prefix/$usb_archive" "$temp_dir/$usb_archive"
+    [ "$(checksum "$temp_dir/$usb_archive")" = "$usb_expected" ] || { printf 'Checksum mismatch. Installation stopped.\n' >&2; return 1; }
+    # Only directories and regular files inside MobUSB.app.
+    tar -tzf "$temp_dir/$usb_archive" | awk '$0 !~ /^MobUSB\.app(\/|$)/ || $0 ~ /(^|\/)\.\.(\/|$)/ {bad=1} END {exit bad}' || { printf 'Unexpected archive contents.\n' >&2; return 1; }
+    tar -tvzf "$temp_dir/$usb_archive" | awk '{c=substr($0,1,1)} c != "-" && c != "d" {bad=1} END {exit bad}' || { printf 'Archive contains links or special files.\n' >&2; return 1; }
+    mkdir "$temp_dir/usb"
+    tar -xzf "$temp_dir/$usb_archive" -C "$temp_dir/usb"
+    codesign --verify --strict --verbose=2 -R "=anchor apple generic and identifier \"com.xrdavies.mobd.usb\" and certificate leaf[subject.OU] = \"$apple_team\" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists" "$temp_dir/usb/MobUSB.app"
+  fi
   mkdir -p "$install_dir"
   [ ! -d "$install_dir/mobd" ] || { printf 'Installation target is a directory: %s/mobd\n' "$install_dir" >&2; return 1; }
   staged=$(mktemp "$install_dir/.mobd-install.XXXXXX")
@@ -108,6 +125,17 @@ main() {
   mv -f "$staged" "$install_dir/mobd"
   staged=''
   printf '\nInstalled mobd %s to %s/mobd\n' "$requested_version" "$install_dir"
+  if [ -n "$usb_expected" ]; then
+    # Where mobd looks for it: <install dir>/../lib/mobd/MobUSB.app.
+    usb_dir="$(cd "$install_dir/.." && pwd)/lib/mobd"
+    mkdir -p "$usb_dir"
+    rm -rf "$usb_dir/MobUSB.app.new" "$usb_dir/MobUSB.app.old"
+    mv "$temp_dir/usb/MobUSB.app" "$usb_dir/MobUSB.app.new"
+    [ ! -e "$usb_dir/MobUSB.app" ] || mv "$usb_dir/MobUSB.app" "$usb_dir/MobUSB.app.old"
+    mv "$usb_dir/MobUSB.app.new" "$usb_dir/MobUSB.app"
+    rm -rf "$usb_dir/MobUSB.app.old"
+    printf 'Installed its USB receiver to %s/MobUSB.app\n' "$usb_dir"
+  fi
   printf 'Keep this directory on PATH: %s\n' "$install_dir"
   printf 'Next: mobd init (first install), edit ~/.mobd/config.json, then mobd start.\n'
   printf 'For login startup, use mobd start --login. Existing configuration and conversations are preserved.\n'
