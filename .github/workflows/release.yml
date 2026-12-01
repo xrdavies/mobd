@@ -41,7 +41,7 @@ jobs:
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-  mobd:
+  macos:
     needs: prepare
     runs-on: macos-15
     environment: release
@@ -149,7 +149,7 @@ jobs:
           rm -f "$profile"
       - uses: actions/upload-artifact@v7
         with:
-          name: mobd-release-darwin
+          name: mobd-release-macos
           path: release-assets/*
           if-no-files-found: error
       - name: Remove signing keychain
@@ -233,7 +233,7 @@ jobs:
           path: release-assets/*.zip
           if-no-files-found: error
   release:
-    needs: [prepare, mobd, linux, windows]
+    needs: [prepare, macos, linux, windows]
     if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-24.04
     environment: release
