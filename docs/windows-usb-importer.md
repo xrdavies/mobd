@@ -1,5 +1,6 @@
-Status: design; spike passed 2026-12-02 (usbip-win2 attaches mobd's emulated device from a loopback
-port, as a standard user). Importer not built. Test machine: a Windows 11 ARM64 VM in UTM on
+Status: phase 1 built 2026-12-02: the importer attaches mobd's emulated device through the real
+manager and usbip-win2, as an administrator and as a standard user (opt-in end-to-end test). A real
+share from Mob Desktop is next. Test machine: a Windows 11 ARM64 VM in UTM on
 the Mac Studio (no physical Windows machine).
 
 Part of [USB redirection](usb-redirection.md), which stays the contract (API, sessions, tunnel,
@@ -75,8 +76,9 @@ setup: mobd runs as the user and drives usbip-win2's tool for each share.
 ### D4. A connection, not a file descriptor, on Windows
 
 - **Choice:** on Windows the manager's two ends are a connected loopback TCP pair (`net.Conn`), not a
-  Unix socket pair; the importer gets the importer end as a `net.Conn` (an optional
-  `ConnAttacher` interface beside `Attach(fd, …)`), and relays it to the driver's connection.
+  Unix socket pair (the dialed end is checked to be the accepted one); an importer that implements
+  `ConnAttacher` gets the importer end as a connection instead of `Attach(fd, …)`, and relays it to
+  the driver's connection.
 - **Reason:** Go cannot turn a Windows socket into an `*os.File`, and the driver cannot take one
   anyway (D2). The relay costs a copy per URB inside one process, small next to the network.
 
@@ -123,10 +125,16 @@ Detach: `usbip detach --port N`, then the tunnel closes, as on the other systems
 
 | Piece | File |
 | --- | --- |
+| Manager: `stream` ends, `ConnAttacher` for importers that take the connection | `internal/usb/manager.go` |
 | Loopback socket pair for the manager | `internal/usb/socketpair_windows.go` |
-| Importer: readiness, attach (listen, run usbip, answer import, relay), detach, local bus ID | `internal/usb/importer_windows.go` |
-| `OP_REQ_IMPORT` server side (answer a driver's import from a known device) | `internal/usbip/import.go` |
-| `mobd usb status` on Windows; `setup` prints the install link | `cmd/mobd/usb.go` |
+| Importer: readiness (cached 30 s), attach (listen, `usbip attach --once --terse`, answer the driver's import with `usbip.ServeOp`, relay), detach, local bus ID `usbip-N` from `usbip port` | `internal/usb/importer_windows.go` |
+| Tests: output parsing, the pair, opt-in end-to-end (`MOBD_USB_E2E=1`) | `internal/usb/importer_windows_test.go` |
+| `mobd usb status` on Windows; `setup` says to install usbip-win2 | `cmd/mobd/usb.go` (unchanged) |
+| Test exporter for importers outside mobd | `cmd/usbip-emul` |
+
+`usbip.exe` is found at `$MOBD_USBIP`, else `%ProgramFiles%\USBip\usbip.exe`, else `PATH`; it runs
+without a console window. To run the Windows tests from a Mac: `GOOS=windows GOARCH=arm64 go test -c
+./internal/usb`, copy the `.exe` and run it with `MOBD_USB_E2E=1` (in PowerShell, quote `"-test.v"`).
 
 ### Spike results (phase 0, 2026-12-02)
 
@@ -165,6 +173,7 @@ Still open:
    program on a loopback port; then a real share from Mob Desktop (`MOB_USB_EMULATED=1`) to
    `mobd serve` in the VM.
 1. **Importer** (`importer_windows.go`, loopback pair, import answer), tests, `mobd usb status`.
+   Built 2026-12-02; the end-to-end test passes in the VM as `mob` and as `tester` (0.3 s).
 2. **Real devices** through the VM's USB passthrough is not possible, so: the emulated device, then a
    real share from a Mac to the VM (a debug probe or the Pixel's adb interface).
 3. **Site and Desktop text**, once released.

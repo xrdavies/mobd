@@ -60,7 +60,7 @@ const usage = `Usage: mobd <command> [options]
   auth       reset --yes: invalidate all clients and invitations
   desktops   list | close SESSION | wake SESSION | logs SESSION | seed SESSION | doctor (Linux desktops)
   usb        status | setup | remove: import USB devices shared from Mob Desktop (Linux: the
-             helper, needs sudo; macOS: the USB receiver app)
+             helper, needs sudo; macOS: the USB receiver app; Windows: needs usbip-win2)
   uninstall  Close every desktop, stop mobd and remove its service; keeps settings and data
   upgrade    Install the latest mobd and restart it (refused while tasks run); --check only
              reports whether one is available; --version X.Y.Z; --json

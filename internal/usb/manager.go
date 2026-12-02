@@ -69,6 +69,20 @@ type Importer interface {
 	Busy(port int) string
 }
 
+// ConnAttacher is an importer that takes the connection itself rather than a file descriptor
+// (Windows: usbip-win2's driver makes its own connection, which the importer relays to c). It owns
+// c from then on and closes it on Detach; Attach is not called.
+type ConnAttacher interface {
+	AttachConn(c io.ReadWriteCloser, d usbip.Device) (int, error)
+}
+
+// stream is one end of the pair between the importer and the tunnel: a Unix socket (*os.File) or,
+// on Windows, a loopback TCP connection.
+type stream interface {
+	io.ReadWriteCloser
+	SetDeadline(t time.Time) error
+}
+
 // Device is what the client says about the shared device, shown to users; mobd trusts only BusID,
 // and checks it against the exporter's reply.
 type Device struct {
@@ -466,13 +480,23 @@ func (m *Manager) run(ctx context.Context, s *session, t Tunnel) error {
 		return nil
 	}
 	_ = kernel.SetDeadline(time.Time{})
-	// Fd puts the socket in blocking mode, as the kernel's importer expects; Go does no more I/O on it.
-	port, err := m.imp.Attach(int(kernel.Fd()), d)
-	if err != nil {
-		return fmt.Errorf("attach: %w", err)
+	var port int
+	if ca, ok := m.imp.(ConnAttacher); ok {
+		if port, err = ca.AttachConn(kernel, d); err != nil {
+			return fmt.Errorf("attach: %w", err)
+		}
+	} else {
+		f, ok := kernel.(interface{ Fd() uintptr })
+		if !ok {
+			return errors.New("attach: this importer needs a socket file")
+		}
+		// Fd puts the socket in blocking mode, as the kernel's importer expects; Go does no more I/O on it.
+		if port, err = m.imp.Attach(int(f.Fd()), d); err != nil {
+			return fmt.Errorf("attach: %w", err)
+		}
+		// The OS holds the socket now; ours can go.
+		kernel.Close()
 	}
-	// The OS holds the socket now; ours can go.
-	kernel.Close()
 	m.mu.Lock()
 	s.port, s.ported = port, true
 	m.mu.Unlock()

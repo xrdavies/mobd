@@ -1,4 +1,4 @@
-//go:build !linux && !darwin
+//go:build !linux && !darwin && !windows
 
 package usb
 
@@ -10,7 +10,7 @@ import (
 	"github.com/xrdavies/mobd/internal/usbip"
 )
 
-// NewImporter has no importer outside Linux and macOS yet (docs/usb-redirection.md#milestones-and-acceptance).
+// NewImporter has no importer outside Linux, macOS and Windows yet (docs/usb-redirection.md#milestones-and-acceptance).
 func NewImporter() Importer { return none{} }
 
 type none struct{}

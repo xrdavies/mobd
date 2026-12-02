@@ -10,7 +10,7 @@ import (
 
 // socketPair connects the OS importer's end to the tunnel's, with no listening port another local
 // process could take. Both ends use Go's poller, so deadlines and Close interrupt them.
-func socketPair() (kernel, bridge *os.File, err error) {
+func socketPair() (kernel, bridge stream, err error) {
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
 	if err != nil {
 		return nil, nil, err
