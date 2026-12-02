@@ -17,8 +17,9 @@ var (
 const (
 	// MaxMentions bounds the agents one message can bring into an exchange.
 	MaxMentions = 8
-	// DefaultExchangeBudget is the delivered turns an exchange may use, both sides together.
-	DefaultExchangeBudget = 6
+	// DefaultExchangeBudget is the delivered turns an exchange may use, both sides together
+	// (config exchangeTurns). 0 means no limit.
+	DefaultExchangeBudget = 66
 )
 
 // Exchange is authorized by one user turn; its Recipients are the only agents its requests may reach.
@@ -28,8 +29,13 @@ type Exchange struct {
 	UserTaskID string    `json:"userTaskId"`
 	Recipients []string  `json:"recipients"`
 	Turns      int       `json:"turns"`
-	Budget     int       `json:"budget"`
+	Budget     int       `json:"budget"` // 0: no limit
 	CreatedAt  time.Time `json:"createdAt"`
+}
+
+// OverBudget says the exchange used every turn it may.
+func (x *Exchange) OverBudget() bool {
+	return x.Budget > 0 && x.Turns >= x.Budget
 }
 
 // Origin says who started a turn. Absent means the user, without mentions.

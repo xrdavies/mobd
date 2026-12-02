@@ -42,6 +42,7 @@ var Editable = []Key{
 	{"codexMode", "MOBD_CODEX_MODE", ""},
 	{"maxRunning", "MOBD_MAX_RUNNING", "max-running"},
 	{"questionTimeout", "MOBD_QUESTION_TIMEOUT", ""},
+	{"exchangeTurns", "MOBD_EXCHANGE_TURNS", ""},
 	{"filesDir", "MOBD_FILES_DIR", ""},
 }
 

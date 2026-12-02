@@ -95,7 +95,7 @@ func (s *Store) deliverToLocked(to string) (*Task, error) {
 		if d.To != to || !d.Wakes || r == nil || r.Status.Ended() {
 			continue
 		}
-		if x := exchanges[r.ExchangeID]; x != nil && x.Turns >= x.Budget {
+		if x := exchanges[r.ExchangeID]; x != nil && x.OverBudget() {
 			for _, other := range e.requests {
 				if other.ExchangeID == x.ID && !other.Status.Ended() {
 					e.end(cloneRequest(other), RequestOverBudget,

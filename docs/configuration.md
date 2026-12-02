@@ -2,7 +2,7 @@
 
 Every mobd configuration setting, with its default value and environment variable. Paired apps can change
 `runners`, the agents' sections (`agents.<name>.<key>`), `claudeSettingSources`, `codexMode`, `maxRunning`,
-`questionTimeout` and `filesDir`, then restart mobd ([remote maintenance](remote-maintenance.md)); the rest is
+`questionTimeout`, `exchangeTurns` and `filesDir`, then restart mobd ([remote maintenance](remote-maintenance.md)); the rest is
 edited here. `mobd restart` checks the config first and goes back to the last one that worked if mobd does not
 start (`config.last-good.json`; the refused file is kept as `config.rejected.json`).
 
@@ -23,6 +23,7 @@ start (`config.last-good.json`; the refused file is kept as `config.rejected.jso
 | `filesDir` | `MOBD_FILES_DIR` | `~/mob-files` | Folder shared with paired devices for file transfers; unfinished uploads in its hidden `.uploads/` |
 | `corsOrigins` | `MOBD_CORS_ORIGINS` | `http://localhost:1420,http://127.0.0.1:1420,tauri://localhost,http://tauri.localhost` | Comma-separated exact origins; a nonempty value replaces the defaults |
 | `questionTimeout` | `MOBD_QUESTION_TIMEOUT` | `30m` | How long a turn waits for your answer to the agent's question or approval request |
+| `exchangeTurns` | `MOBD_EXCHANGE_TURNS` | `66` | Delivered turns one agent collaboration exchange may use, both sides together; `0` = no limit. New exchanges only ([agent-collaboration-design.md](agent-collaboration-design.md)) |
 | `runners` | `MOBD_RUNNERS` | `codex,claude` | Enabled runners: `codex`, `claude`, `pi`, `opencode`, `dsh` or an ACP agent named in `agents` |
 | `codexMode` | `MOBD_CODEX_MODE` | `app-server` | `app-server` (approvals, steering, streaming) or `exec` |
 | `claudeSettingSources` | `MOBD_CLAUDE_SETTING_SOURCES` | `project` | Claude settings loaded; `all` includes your personal `~/.claude` (with `project`, only its `env` and `apiKeyHelper` are used, for logging in) |

@@ -46,6 +46,8 @@ type Config struct {
 	// Agents are per-agent sections (agents.go): native agents' keys, and ACP agents.
 	Agents          map[string]AgentConfig `json:"agents,omitempty"`
 	QuestionTimeout time.Duration          `json:"-"`
+	// ExchangeTurns bounds the delivered turns of one agent collaboration exchange; 0 means no limit.
+	ExchangeTurns int `json:"exchangeTurns"`
 
 	// Desktops (desktop.go). Linux only, except desktopMode; inert until the Linux desktop manager.
 	DesktopMode           string        `json:"desktopMode"`
@@ -162,6 +164,7 @@ func Load(args []string) (Config, string, error) {
 		ClaudeBin:   "claude", ClaudeSettingSources: "project",
 		PiBin:           "pi",
 		QuestionTimeout: 30 * time.Minute,
+		ExchangeTurns:   66,
 	}
 	defaultDesktop(&cfg)
 	data, err := os.ReadFile(path)
@@ -242,6 +245,12 @@ func Load(args []string) (Config, string, error) {
 			return cfg, path, fmt.Errorf("MOBD_MAX_RUNNING: %w", err)
 		}
 	}
+	if value, ok := os.LookupEnv("MOBD_EXCHANGE_TURNS"); ok {
+		cfg.ExchangeTurns, err = strconv.Atoi(value)
+		if err != nil {
+			return cfg, path, fmt.Errorf("MOBD_EXCHANGE_TURNS: %w", err)
+		}
+	}
 	if value, ok := os.LookupEnv("MOBD_QUESTION_TIMEOUT"); ok {
 		cfg.QuestionTimeout, err = time.ParseDuration(value)
 		if err != nil {
@@ -285,6 +294,9 @@ func Load(args []string) (Config, string, error) {
 	}
 	if cfg.QuestionTimeout <= 0 {
 		return cfg, path, errors.New("questionTimeout must be positive")
+	}
+	if cfg.ExchangeTurns < 0 {
+		return cfg, path, errors.New("exchangeTurns must be 0 (no limit) or positive")
 	}
 	if err := validateDesktop(&cfg); err != nil {
 		return cfg, path, err

@@ -142,6 +142,31 @@ func TestArchivedRecipientsWaitAndTheBudgetEndsTheExchange(t *testing.T) {
 	}
 }
 
+func TestExchangeBudgetIsConfiguredAndZeroHasNoLimit(t *testing.T) {
+	s := NewStore()
+	a, b := idleConversation(t, s, "ui"), idleConversation(t, s, "api")
+	s.SetExchangeBudget(0)
+	user := running(t, s, a, TurnOptions{Mentions: []string{b}})
+	x := s.data.Exchanges[user.Origin.ExchangeID]
+	if x.Budget != 0 {
+		t.Fatalf("budget %d", x.Budget)
+	}
+	r, _ := s.SendRequest(user.ID, b, "q")
+	x.Turns = 1000
+	if got := deliver(t, s); len(got) != 1 {
+		t.Fatalf("no-limit exchange did not deliver: %+v", got)
+	}
+	if got, _ := s.Request(r.ID); got.Status == RequestOverBudget {
+		t.Fatal("no-limit exchange went over budget")
+	}
+	s.SetExchangeBudget(3)
+	c := idleConversation(t, s, "cli")
+	other := running(t, s, c, TurnOptions{Mentions: []string{a}})
+	if got := s.data.Exchanges[other.Origin.ExchangeID].Budget; got != 3 {
+		t.Fatalf("budget %d", got)
+	}
+}
+
 func TestTheUsersMessageGoesFirst(t *testing.T) {
 	s := NewStore()
 	a, b := idleConversation(t, s, "ui"), idleConversation(t, s, "api")

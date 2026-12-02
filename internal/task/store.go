@@ -102,6 +102,8 @@ type Store struct {
 	notify  func(Change)
 	// reasons are the scheduler's queue reasons by task ID (SetQueueReasons).
 	reasons map[string]string
+	// exchangeBudget is the turn budget new exchanges get (SetExchangeBudget); 0 means no limit.
+	exchangeBudget int
 
 	// history is the folder of turn files next to state.json ("" for a store in memory).
 	history  string
@@ -118,6 +120,14 @@ func (s *Store) SetNotifier(fn func(Change)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.notify = fn
+}
+
+// SetExchangeBudget sets the delivered turns new exchanges may use (config exchangeTurns); 0 means
+// no limit. Exchanges already started keep theirs.
+func (s *Store) SetExchangeBudget(turns int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.exchangeBudget = max(turns, 0)
 }
 
 // notifyLocked reports a session summary and, for status changes, the task and queue.
@@ -155,6 +165,7 @@ func NewStore() *Store {
 		},
 		events: make(map[string][]Event), logs: make(map[string]int), changed: make(map[string]chan struct{}),
 		reasons: make(map[string]string), journals: make(map[string]*os.File), cache: newTurnCache(turnCacheBytes),
+		exchangeBudget: DefaultExchangeBudget,
 	}
 }
 
@@ -207,7 +218,7 @@ func (s *Store) CreateTurnWith(sessionID, prompt string, opts TurnOptions) (*Tas
 			return nil, err
 		}
 		exchange = &Exchange{ID: "x-" + newID()[:12], SessionID: session.ID, Recipients: recipients,
-			Budget: DefaultExchangeBudget, CreatedAt: now}
+			Budget: s.exchangeBudget, CreatedAt: now}
 	}
 	session.Turns++
 	if opts.SaveModel {

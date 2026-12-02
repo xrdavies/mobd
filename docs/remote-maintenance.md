@@ -78,7 +78,7 @@ macOS (LaunchAgent) and Linux (systemd user unit). Windows once it has service m
 ### D3. Only some keys are editable remotely
 
 - **Choice:** editable: `runners`, `codexBin`, `claudeBin`, `piBin`, `workdir`, `claudeWorkdir`,
-  `claudeSettingSources`, `codexMode`, `maxRunning`, `questionTimeout`, `filesDir`. Local only: `listen`,
+  `claudeSettingSources`, `codexMode`, `maxRunning`, `questionTimeout`, `exchangeTurns`, `filesDir`. Local only: `listen`,
   `streamPort`, `controlSocket`, `statePath`, `dataDir`, `corsOrigins`, `mcpCommand`, `mcpArgs`, `relay`, desktop
   keys.
 - **Reason:** the local-only keys can cut off the client making the change (listen, CORS, relay), move data or

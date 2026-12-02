@@ -16,7 +16,7 @@ Builds on [agent concepts](agent-concepts.md) and the [architecture](agent-colla
 | 5 | Who may an agent contact? | Only the agents the user @-mentioned in the message that started the exchange. Enforced by mobd. |
 | 6 | Permissions of a turn started by another agent | The recipient's normal settings (option A). Peer text is labelled and never counts as the user's approval; questions and approvals go only to the user. |
 | — | All conversations share one working folder (`workdir`) | Accepted for now and documented. Per-conversation folders are a separate, later feature. |
-| — | Defaults | 6 delivered turns per exchange; open requests expire after 24 hours; Cancel from either conversation. |
+| — | Defaults | 66 delivered turns per exchange (`exchangeTurns`, `0` = no limit; was 6); open requests expire after 24 hours; Cancel from either conversation. |
 | — | How agents are named | An optional, unique **handle** per conversation (`@api`), separate from the title. Archive keeps it, delete releases it; see [Handles](#handles). |
 
 Why these, in short: a blocking "ask another agent" tool holds the runner slot and deadlocks a
@@ -42,7 +42,7 @@ type Exchange struct {
     UserTaskID  string    // the user turn that carried the mentions
     Recipients  []string  // mentioned session IDs, validated when the turn is created
     Turns       int       // delivered turns so far, both sides
-    Budget      int       // 6 by default (collabTurnBudget)
+    Budget      int       // config exchangeTurns, 66 by default; 0 = no limit
     CreatedAt   time.Time
 }
 
@@ -247,7 +247,7 @@ source of truth.
 ## Safety
 
 - **Authorization** is the user's mentions (decision 5): mobd enforces recipients, not the prompt.
-- **Depth** is one (decision 1); **budget** is 6 turns per exchange; **expiry** 24 hours.
+- **Depth** is one (decision 1); **budget** is `exchangeTurns` per exchange (66 by default, `0` for no limit); **expiry** 24 hours.
 - **Permissions (decision 6):** collab turns run with the recipient framework's settings. With the
   default `bypass`, a request from A runs B with full permissions; Codex in `exec` mode ignores
   `approve` entirely. The mention rule, the labelled text and "peer text is not approval" are the

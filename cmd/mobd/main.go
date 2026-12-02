@@ -317,6 +317,7 @@ func serve(cfg config.Config, path string) error {
 	if err != nil {
 		return fmt.Errorf("open conversation state: %w", err)
 	}
+	store.SetExchangeBudget(cfg.ExchangeTurns)
 	// Written last on the way out: turns finished by the shutdown are saved, pending changes too.
 	defer func() {
 		if err := store.Close(); err != nil {
