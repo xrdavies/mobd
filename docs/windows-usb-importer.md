@@ -1,4 +1,5 @@
-Status: design and spike, started 2026-12-02. Not built. Test machine: a Windows 11 ARM64 VM in UTM on
+Status: design; spike passed 2026-12-02 (usbip-win2 attaches mobd's emulated device from a loopback
+port, as a standard user). Importer not built. Test machine: a Windows 11 ARM64 VM in UTM on
 the Mac Studio (no physical Windows machine).
 
 Part of [USB redirection](usb-redirection.md), which stays the contract (API, sessions, tunnel,
@@ -127,14 +128,36 @@ Detach: `usbip detach --port N`, then the tunnel closes, as on the other systems
 | `OP_REQ_IMPORT` server side (answer a driver's import from a known device) | `internal/usbip/import.go` |
 | `mobd usb status` on Windows; `setup` prints the install link | `cmd/mobd/usb.go` |
 
-### Open questions (the spike answers them)
+### Spike results (phase 0, 2026-12-02)
 
-- Does `usbip attach` work for a normal user, or only as administrator? If only as administrator,
-  how does a per-user mobd attach (a small elevated helper, as on Linux)?
-- Does the driver work with our USB/IP stream unchanged, with mobd's emulated device first?
-- Does usbip-win2 work in a Windows 11 ARM64 VM under UTM (QEMU)?
-- How does the driver report the attached device's location, for `LocalBusID`?
-- Can `--once` and `detach` be relied on when the tunnel drops mid-transfer?
+Windows 11 Pro ARM64 (build 26300) in UTM (QEMU, hypervisor) on the Mac Studio; usbip-win2
+0.9.8.1 ARM64 (Authenticode valid, OSSign); mobd's emulated device served by `cmd/usbip-emul` on
+`127.0.0.1:PORT`.
+
+- **Installs and loads in the VM.** The silent installer (`/VERYSILENT /SUPPRESSMSGBOXES
+  /NORESTART`) adds the drivers and asks for a restart; after it, Device Manager shows "USBip 3.X
+  Emulated Host Controller", status OK. No test signing.
+- **Our USB/IP stream works unchanged.** `usbip --tcp-port PORT list -r 127.0.0.1` lists the device;
+  `attach -r 127.0.0.1 -b 1-1 --once --terse` prints the hub port (`1`); `usbip port` shows it at High
+  Speed; Windows enumerates it as "Mob USB/IP loopback", `USB\VID_1209&PID_0001\0001` (status Error
+  only because no driver matches a vendor-class device). `detach --all` removes it.
+- **No administrator needed.** The same works as a standard user (`tester`, not elevated): list,
+  attach, port, detach. So a per-user mobd can attach without a helper (D1 stands).
+- **The driver's connection is an ordinary loopback TCP connection** from an ephemeral port; it
+  cannot be told from a user program's by address, so D5's check of the first message stays.
+- **Any user can detach any port** (`detach --all` as `tester` would remove another user's
+  devices). mobd detaches only the port it attached; a multi-user Windows office computer shares
+  one controller.
+
+Still open:
+
+- A real share from Mob Desktop through `mobd serve` in the VM (phase 0, step 3), after the
+  importer exists.
+- The device's location for `LocalBusID`: `usbip port` gives the hub port; mapping it to a Device
+  Manager instance is to do.
+- Behaviour when the tunnel drops mid-transfer.
+- Test-VM notes: Windows Update restarted the VM mid-test (turned off there); the UTM network is
+  Public by default, which blocks the OpenSSH rule.
 
 ### Phases
 
