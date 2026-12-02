@@ -66,7 +66,7 @@ func (r *Runner) Check(ctx context.Context) runner.Status {
 	if err != nil {
 		return st
 	}
-	res := r.checkLogin(ctx, path, st.Detail)
+	res := r.checkLogin(ctx, path, st.Detail, nil)
 	res.Bin, res.Version = st.Bin, st.Version
 	return res
 }
@@ -78,6 +78,15 @@ func (r *Runner) Start(ctx context.Context, t *task.Task, opts runner.Options, e
 	path, err := exec.LookPath(r.cfg.ClaudeBin)
 	if err != nil {
 		return cli.Missing("claude", r.cfg.ClaudeBin, "MOBD_CLAUDE_BIN", err, emit)
+	}
+	if t.Workdir != "" {
+		// Keep the shared runner's defaults unchanged for other conversations.
+		scoped := *r
+		scoped.cfg.ClaudeWorkDir = t.Workdir
+		r = &scoped
+		if status := r.checkLogin(ctx, path, "Claude Code", opts.Env); !status.OK {
+			return fmt.Errorf("%s", status.Detail)
+		}
 	}
 	stdin, err := promptMessage(t.Prompt, opts.Images)
 	if err != nil {

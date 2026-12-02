@@ -26,10 +26,12 @@ var (
 	ErrInvalidTitle      = errors.New("title must be 1-200 characters")
 	ErrNotPending        = errors.New("question was already answered or has expired")
 	ErrRunnerMismatch    = errors.New("this conversation belongs to another runner; start a new chat to switch")
+	ErrWorkdirImmutable  = errors.New("workdir can only be set when creating a conversation")
 )
 
 // SessionPatch updates user-controlled session fields; nil leaves a field unchanged.
 type SessionPatch struct {
+	Workdir  *string `json:"workdir"`
 	Title    *string `json:"title"`
 	Pinned   *bool   `json:"pinned"`
 	Archived *bool   `json:"archived"`
@@ -197,8 +199,11 @@ func (s *Store) CreateTurnWith(sessionID, prompt string, opts TurnOptions) (*Tas
 		if runner == "" {
 			runner = LegacyRunner
 		}
-		session = &Session{ID: newID(), Title: string(title), Runner: runner, CreatedAt: now}
+		session = &Session{ID: newID(), Title: string(title), Runner: runner, Workdir: opts.Workdir, CreatedAt: now}
 	} else {
+		if opts.Workdir != "" {
+			return nil, ErrWorkdirImmutable
+		}
 		stored, ok := s.data.Sessions[sessionID]
 		if !ok {
 			return nil, ErrNotFound
@@ -229,7 +234,7 @@ func (s *Store) CreateTurnWith(sessionID, prompt string, opts TurnOptions) (*Tas
 	}
 	t := &Task{
 		ID: newID(), SessionID: session.ID, ResumeID: session.ResumeID,
-		Prompt: prompt, Status: StatusQueued, Runner: session.Runner,
+		Prompt: prompt, Status: StatusQueued, Runner: session.Runner, Workdir: session.Workdir,
 		Model: opts.Model, Effort: opts.Effort, Attachments: append([]string(nil), opts.Attachments...),
 		CreatedAt: now, UpdatedAt: now, EventID: 1, Seq: session.Turns,
 	}
@@ -429,6 +434,9 @@ func (s *Store) UpdateSession(id string, patch SessionPatch) (*Session, error) {
 	stored, ok := s.data.Sessions[id]
 	if !ok {
 		return nil, ErrNotFound
+	}
+	if patch.Workdir != nil {
+		return nil, ErrWorkdirImmutable
 	}
 	session := cloneSession(stored)
 	if patch.Title != nil {

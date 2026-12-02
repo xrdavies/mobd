@@ -143,7 +143,7 @@ type authStatus struct {
 // checkLogin runs `claude auth status` as a turn would start Claude: same settings, working
 // directory and environment. It says whether Claude finds credentials, not whether the API
 // accepts them.
-func (r *Runner) checkLogin(ctx context.Context, path, version string) runner.Status {
+func (r *Runner) checkLogin(ctx context.Context, path, version string, env []string) runner.Status {
 	settings, err := r.connectionSettings()
 	if err != nil {
 		return runner.Status{Detail: fmt.Sprintf("%s; personal Claude settings unusable: %v", version, err)}
@@ -152,7 +152,7 @@ func (r *Runner) checkLogin(ctx context.Context, path, version string) runner.St
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, append(r.settingArgs(settings), "auth", "status", "--json")...)
 	cmd.Dir = r.cfg.ClaudeWorkDir
-	cmd.Env = os.Environ()
+	cmd.Env = append(os.Environ(), env...)
 	// Exits 1 when not logged in, with the status on stdout.
 	out, _ := cmd.Output()
 	var st authStatus

@@ -15,7 +15,7 @@ Builds on [agent concepts](agent-concepts.md) and the [architecture](agent-colla
 | 4 | Validate with real agents first? | Yes: a two-agent test with Codex and Claude Code on a one-slot mobd (see [Validation](#validation)). |
 | 5 | Who may an agent contact? | Only the agents the user @-mentioned in the message that started the exchange. Enforced by mobd. |
 | 6 | Permissions of a turn started by another agent | The recipient's normal settings (option A). Peer text is labelled and never counts as the user's approval; questions and approvals go only to the user. |
-| — | All conversations share one working folder (`workdir`) | Accepted for now and documented. Per-conversation folders are a separate, later feature. |
+| — | Working folders | A conversation can set an immutable `workdir` at creation; otherwise it uses the runner default. Collaboration turns inherit the recipient conversation's directory. |
 | — | Defaults | 66 delivered turns per exchange (`exchangeTurns`, `0` = no limit; was 6); open requests expire after 24 hours; Cancel from either conversation. |
 | — | How agents are named | An optional, unique **handle** per conversation (`@api`), separate from the title. Archive keeps it, delete releases it; see [Handles](#handles). |
 
@@ -253,9 +253,9 @@ source of truth.
   `approve` entirely. The mention rule, the labelled text and "peer text is not approval" are the
   safeguards. Agents cannot answer each other's questions or approvals, change each other's
   settings, or address agents the user did not mention.
-- **Shared folder:** every conversation uses the same `workdir`; on Linux up to 4 turns run at once,
-  so collaborating agents can edit the same files concurrently. Users assign who edits what;
-  isolation is a separate feature.
+- **Working folders:** conversations can set their own `workdir` at creation; collaboration deliveries
+  use the recipient's directory. Conversations without one keep the runner default. Agents can still
+  edit shared files concurrently, so users assign who edits what; directory selection is not isolation.
 - **Not a confidentiality boundary:** agents run as the same user and can read mobd's state file,
   which holds every conversation. In validation an agent did exactly that when its work folder was
   next to mobd's data. Collaboration controls who can *start work* in another agent, not what an

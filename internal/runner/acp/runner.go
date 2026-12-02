@@ -6,6 +6,7 @@
 package acp
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -225,7 +226,7 @@ func (r *Runner) Start(ctx context.Context, t *task.Task, opts runner.Options, e
 		case <-runCtx.Done():
 		}
 	})
-	err = cli.Run(runCtx, cli.Command{Name: r.name, Path: path, Args: r.a.Args, Dir: r.a.Workdir, Env: r.env(opts.Env, opts.Permissions == "approve"),
+	err = cli.Run(runCtx, cli.Command{Name: r.name, Path: path, Args: r.a.Args, Dir: cmp.Or(t.Workdir, r.a.Workdir), Env: r.env(opts.Env, opts.Permissions == "approve"),
 		Stdin: inputR, Cgroup: opts.Cgroup, OOMScoreAdj: opts.OOMScoreAdj, Started: opts.Started}, tr, emit)
 	if ctx.Err() != nil {
 		return ctx.Err()

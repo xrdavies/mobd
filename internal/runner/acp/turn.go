@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -288,7 +289,7 @@ func withTimeout(ctx context.Context, d time.Duration) context.Context {
 
 // session continues the conversation's ACP session when the agent can, else starts one.
 func (tr *turn) session(ctx context.Context, init initResult, mcp []any) (sessionResult, error) {
-	cwd := tr.r.a.Workdir
+	cwd := cmp.Or(tr.t.Workdir, tr.r.a.Workdir)
 	var s sessionResult
 	setup := withTimeout(ctx, 2*time.Minute)
 	if id := tr.t.ResumeID; id != "" {

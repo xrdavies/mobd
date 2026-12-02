@@ -32,6 +32,23 @@ start (`config.last-good.json`; the refused file is kept as `config.rejected.jso
 | `piBin` | `MOBD_PI_BIN` | `pi` | Pi CLI (tested with 1.4.0; requires 1.4.x or later 1.x); uses `workdir` |
 | `agents` | — | presets | Per-agent sections, below |
 
+### Conversation working directories
+
+With feature `sessionWorkdir`, `POST /tasks` for a new conversation accepts an optional
+`workdir`: an existing absolute directory on the office computer owned by the user running
+mobd. mobd resolves symbolic links and saves the canonical path on the session and its turns.
+Every later turn, including collaboration deliveries, uses that folder. It is checked again
+before execution; an unavailable folder fails the turn instead of falling back elsewhere.
+
+Omitting `workdir` (or sending an empty string) keeps the runner's configured default, including
+for old conversations. A conversation's directory cannot be changed through a subsequent
+`POST /tasks` or `PATCH /sessions/{id}`; create a new conversation for another folder.
+No directories or memory files are created or migrated by this setting.
+
+A working directory selects project instructions and automatic memory; it is not a sandbox.
+Parent-directory and user-level instructions may still apply, and agents running as the same
+user can still read other directories. No optional root allowlist is introduced in this version.
+
 ### Agent sections
 
 Each agent can have a section under `agents` ([agent-adapters.md](agent-adapters.md)). Native agents take the

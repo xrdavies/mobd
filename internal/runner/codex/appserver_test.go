@@ -2,6 +2,7 @@ package codex
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -79,6 +80,37 @@ sleep 30
 `,
 		},
 	})
+}
+
+func TestAppServerWorkdirReachesNewAndResumedThread(t *testing.T) {
+	bin, fallback := install(t, fakeAppServer(asReply))
+	work := t.TempDir()
+	r := appRunner(bin, fallback, "approve")
+	for _, resume := range []string{"", "rid-1"} {
+		if err := r.Start(context.Background(), &task.Task{ID: "t", Prompt: "hello", Workdir: work, ResumeID: resume}, runner.Options{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(work, "args.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, line := range strings.Split(string(data), "\n") {
+		var msg struct {
+			Method string
+			Params struct{ Cwd string }
+		}
+		if json.Unmarshal([]byte(line), &msg) == nil && (msg.Method == "thread/start" || msg.Method == "thread/resume") {
+			seen++
+			if msg.Params.Cwd != work {
+				t.Fatalf("%s cwd %q, want %q", msg.Method, msg.Params.Cwd, work)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("thread calls: %d", seen)
+	}
 }
 
 func install(t *testing.T, script string) (string, string) {

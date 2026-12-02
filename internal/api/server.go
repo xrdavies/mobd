@@ -441,7 +441,7 @@ func (s *Server) handlePatchSession(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, task.ErrNotFound):
 		writeErr(w, http.StatusNotFound, "session not found")
-	case errors.Is(err, task.ErrInvalidTitle), errors.Is(err, task.ErrInvalidHandle):
+	case errors.Is(err, task.ErrInvalidTitle), errors.Is(err, task.ErrInvalidHandle), errors.Is(err, task.ErrWorkdirImmutable):
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, task.ErrHandleTaken):
 		writeErr(w, http.StatusConflict, err.Error())

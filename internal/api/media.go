@@ -150,6 +150,16 @@ func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
 func (s *Server) turnOptions(req task.CreateRequest) (task.TurnOptions, string, int) {
 	opts := task.TurnOptions{Runner: req.Runner, Model: req.Model, Effort: req.Effort, Attachments: req.Attachments, Mentions: req.Mentions}
 	var sessionModel, sessionEffort string
+	if req.Workdir != "" {
+		if req.SessionID != "" {
+			return opts, task.ErrWorkdirImmutable.Error(), http.StatusBadRequest
+		}
+		var err error
+		opts.Workdir, err = validateWorkdir(req.Workdir)
+		if err != nil {
+			return opts, err.Error(), http.StatusBadRequest
+		}
+	}
 	if req.SessionID != "" {
 		// A conversation's model and effort change only with PATCH /sessions/{id}.
 		if req.Model != "" || req.Effort != "" {
@@ -216,6 +226,15 @@ func (s *Server) turnOptions(req task.CreateRequest) (task.TurnOptions, string, 
 // token reaches mobd mcp as a private file, never in an agent's arguments or environment
 // (agent CLIs log and expose both); done removes it when the turn ends.
 func (s *Server) runOptions(t *task.Task, env desktop.TurnEnv) (opts runner.Options, done func(), err error) {
+	if t.Workdir != "" {
+		path, err := validateWorkdir(t.Workdir)
+		if err != nil {
+			return opts, nil, err
+		}
+		if path != t.Workdir {
+			return opts, nil, fmt.Errorf("workdir now resolves to a different directory: %s", path)
+		}
+	}
 	s.mu.Lock()
 	token := s.tokens[t.ID]
 	s.mu.Unlock()

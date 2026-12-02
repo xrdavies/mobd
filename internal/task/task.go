@@ -37,6 +37,7 @@ type Task struct {
 	Runner      string     `json:"runner"`
 	Model       string     `json:"model,omitempty"`
 	Effort      string     `json:"effort,omitempty"`
+	Workdir     string     `json:"workdir,omitempty"`
 	Attachments []string   `json:"attachments,omitempty"`
 	Usage       *Usage     `json:"usage,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
@@ -155,7 +156,9 @@ type Session struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	// Runner is fixed when the conversation starts; resume handles only work with it.
-	Runner         string    `json:"runner,omitempty"`
+	Runner string `json:"runner,omitempty"`
+	// Workdir overrides the runner's default folder; fixed when the conversation starts.
+	Workdir        string    `json:"workdir,omitempty"`
 	ResumeID       string    `json:"resumeId,omitempty"`
 	LegacyThreadID string    `json:"threadId,omitempty"`
 	ActiveTaskID   string    `json:"activeTaskId,omitempty"`
@@ -204,6 +207,7 @@ type CreateRequest struct {
 	Runner      string   `json:"runner,omitempty"`
 	Model       string   `json:"model,omitempty"`
 	Effort      string   `json:"effort,omitempty"`
+	Workdir     string   `json:"workdir,omitempty"`
 	Attachments []string `json:"attachments,omitempty"`
 	// Mentions are session IDs the user selected with @; they start an agent collaboration.
 	Mentions []string `json:"mentions,omitempty"`
@@ -215,6 +219,7 @@ type TurnOptions struct {
 	Runner      string
 	Model       string
 	Effort      string
+	Workdir     string
 	Attachments []string
 	// SaveModel and SaveEffort store Model and Effort as the conversation's settings (a new
 	// conversation, or a turn that names them).

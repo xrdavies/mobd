@@ -54,6 +54,20 @@ A conversation's `resumeId` only means something to the runner that created it. 
 - `runner` helpers: `ToolTitle` ("Click (412, 230)"), `CommandTitle`, `SplitMCPName` (`mcp__mob-mcp__click` → `mob-mcp`, `click`), so every agent's steps look the same in the App.
 - `runner/runnertest`: the **contract suite**. Each runner's test gives fake-agent scripts in its native format (reply, failure, hang) and the suite checks: info, missing binary, resume/message/step events, prompt delivery, resume and model passed to the agent, failure message, cancel.
 
+## Conversation working directories
+
+A task's optional `workdir` overrides the runner's configured folder for that conversation.
+Codex uses it for both the process cwd and app-server `thread/start` / `thread/resume`;
+Claude Code uses it for the process and its pre-turn `auth status` check with the same environment;
+Pi uses it for the RPC process and relative session-file lookup; ACP uses it for both the
+process and `session/new`, `session/load` or `session/resume`. Shared runner defaults are not mutated.
+Machine-wide readiness checks still use the configured default folder.
+
+The API validates explicit folders before creating a conversation and again before running a
+turn. The saved folder is immutable so native resume handles keep their project context.
+Without it, all existing default-folder behavior is unchanged; see
+[configuration](configuration.md#conversation-working-directories).
+
 ## Asking the user (`ask_user`, `request_approval`)
 
 `mobd mcp` offers two tools next to the desktop tools, for every runner:

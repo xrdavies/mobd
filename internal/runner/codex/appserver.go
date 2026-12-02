@@ -1,6 +1,7 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -162,7 +163,7 @@ func (r *Runner) startAppServer(ctx context.Context, t *task.Task, opts runner.O
 
 	err = cli.Run(runCtx, cli.Command{
 		Name: "codex", Path: path, Args: append([]string{"app-server"}, r.mcpConfig(opts)...),
-		Dir: r.cfg.CodexWorkDir, Env: append(os.Environ(), opts.Env...), Stdin: stdinR,
+		Dir: cmp.Or(t.Workdir, r.cfg.CodexWorkDir), Env: append(os.Environ(), opts.Env...), Stdin: stdinR,
 		Cgroup: opts.Cgroup, OOMScoreAdj: opts.OOMScoreAdj, Started: opts.Started,
 	}, at, emit)
 	_ = stdinR.Close()
@@ -189,7 +190,7 @@ func (at *appTurn) begin() error {
 	if at.opts.Approve() {
 		policy = "untrusted"
 	}
-	thread := map[string]any{"cwd": at.r.cfg.CodexWorkDir, "approvalPolicy": policy, "sandbox": "danger-full-access"}
+	thread := map[string]any{"cwd": cmp.Or(at.t.Workdir, at.r.cfg.CodexWorkDir), "approvalPolicy": policy, "sandbox": "danger-full-access"}
 	if at.opts.Instructions != "" {
 		thread["developerInstructions"] = at.opts.Instructions
 	}

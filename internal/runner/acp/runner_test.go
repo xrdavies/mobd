@@ -29,6 +29,10 @@ func TestMain(m *testing.M) {
 }
 
 func fakeAgent(mode, logPath string) {
+	if mode == "workdir" {
+		cwd, _ := os.Getwd()
+		_ = os.WriteFile(logPath+".cwd", []byte(cwd), 0600)
+	}
 	logf, _ := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	defer logf.Close()
 	out := json.NewEncoder(os.Stdout)
@@ -180,6 +184,27 @@ func TestCheckCompletesTheHandshake(t *testing.T) {
 	r.a.Bin = "/no/such/agent"
 	if st := r.Check(context.Background()); !st.Missing {
 		t.Fatalf("missing: %+v", st)
+	}
+}
+
+func TestConversationWorkdirReachesProcessAndSession(t *testing.T) {
+	r, logPath := fake(t, "workdir")
+	work, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, resume := range []string{"", "s-1"} {
+		if err := r.Start(context.Background(), &task.Task{ID: "t", Prompt: "hello", Workdir: work, ResumeID: resume}, runner.Options{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, method := range []string{"session/new", "session/load"} {
+		if got := requests(t, logPath)[method]["cwd"]; got != work {
+			t.Fatalf("%s cwd %v, want %s", method, got, work)
+		}
+	}
+	if got, err := os.ReadFile(logPath + ".cwd"); err != nil || string(got) != work {
+		t.Fatalf("process cwd %q: %v", got, err)
 	}
 }
 

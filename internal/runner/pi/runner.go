@@ -2,6 +2,7 @@
 package pi
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/base64"
@@ -120,7 +121,7 @@ func (r *Runner) Start(ctx context.Context, t *task.Task, opts runner.Options, e
 	if t.ResumeID != "" {
 		resume := t.ResumeID
 		if !filepath.IsAbs(resume) {
-			resume = filepath.Join(r.cfg.CodexWorkDir, resume)
+			resume = filepath.Join(cmp.Or(t.Workdir, r.cfg.CodexWorkDir), resume)
 		}
 		info, err := os.Stat(resume)
 		if err != nil || !info.Mode().IsRegular() {
@@ -219,7 +220,7 @@ func (r *Runner) Start(ctx context.Context, t *task.Task, opts runner.Options, e
 		}
 		inputW.Close()
 	})
-	err = cli.Run(runCtx, cli.Command{Name: Name, Path: path, Args: args, Dir: r.cfg.CodexWorkDir,
+	err = cli.Run(runCtx, cli.Command{Name: Name, Path: path, Args: args, Dir: cmp.Or(t.Workdir, r.cfg.CodexWorkDir),
 		Env: env, Stdin: inputR, Cgroup: opts.Cgroup, OOMScoreAdj: opts.OOMScoreAdj, Started: opts.Started}, pt, emit)
 	if ctx.Err() != nil {
 		return ctx.Err()

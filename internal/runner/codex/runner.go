@@ -2,6 +2,7 @@
 package codex
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -75,7 +76,7 @@ func (r *Runner) Start(ctx context.Context, t *task.Task, opts runner.Options, e
 	}
 	return cli.Run(ctx, cli.Command{
 		Name: "codex", Path: path, Args: r.buildArgs(t, opts),
-		Dir: r.cfg.CodexWorkDir, Env: append(os.Environ(), opts.Env...), Stdin: strings.NewReader(t.Prompt),
+		Dir: cmp.Or(t.Workdir, r.cfg.CodexWorkDir), Env: append(os.Environ(), opts.Env...), Stdin: strings.NewReader(t.Prompt),
 		Cgroup: opts.Cgroup, OOMScoreAdj: opts.OOMScoreAdj, Started: opts.Started,
 	}, newParser(emit, opts.SaveImage), emit)
 }

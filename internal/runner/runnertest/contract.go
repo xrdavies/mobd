@@ -72,6 +72,36 @@ func install(t *testing.T, script string) (string, string) {
 
 // Run checks the contract.
 func Run(t *testing.T, s Suite) {
+	t.Run("conversation workdir on new and resumed turns", func(t *testing.T) {
+		bin, fallback := install(t, `case " $* " in *" auth status --json "*) printf '%s\n' '{"loggedIn":true}'; exit 0;; esac
+[ "$1" = "--version" ] || pwd > cwd.txt
+`+s.Scripts.Reply)
+		r := s.New(bin, fallback)
+		work := t.TempDir()
+		// Pi resumes from a file; the other runners use the same opaque test handle.
+		if err := os.WriteFile(filepath.Join(work, "rid-1"), []byte("session"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, tk := range []*task.Task{
+			{ID: "new", Prompt: "hello", Workdir: work},
+			{ID: "resume", Prompt: "again", Workdir: work, ResumeID: "rid-1"},
+			{ID: "default", Prompt: "hello"},
+		} {
+			if err := r.Start(context.Background(), tk, runner.Options{}, (&recorder{}).emit); err != nil {
+				t.Fatal(err)
+			}
+			want := work
+			if tk.Workdir == "" {
+				want = fallback
+			}
+			want, _ = filepath.EvalSymlinks(want)
+			got, err := os.ReadFile(filepath.Join(want, "cwd.txt"))
+			if err != nil || strings.TrimSpace(string(got)) != want {
+				t.Fatalf("%s cwd %q, want %q: %v", tk.ID, got, want, err)
+			}
+		}
+	})
+
 	t.Run("info", func(t *testing.T) {
 		info := s.New("unused", t.TempDir()).Info()
 		if info.Name == "" || info.Label == "" {

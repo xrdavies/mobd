@@ -142,7 +142,7 @@ func (s *Store) deliverToLocked(to string) (*Task, error) {
 	session.Turns++
 	t := &Task{
 		ID: newID(), SessionID: to, ResumeID: session.ResumeID, Prompt: prompt, Status: StatusQueued,
-		Runner: session.Runner, Model: session.Model, Effort: session.Effort,
+		Runner: session.Runner, Model: session.Model, Effort: session.Effort, Workdir: session.Workdir,
 		CreatedAt: now, UpdatedAt: now, EventID: 1, Seq: session.Turns,
 		Origin: &Origin{Kind: "collab", Requests: requests, Deliveries: carried},
 	}

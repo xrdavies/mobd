@@ -83,6 +83,7 @@ type Task = {
   updatedAt: string;
   error: string | null;
   model?: string;
+  workdir?: string;               // explicit conversation directory (feature sessionWorkdir)
   effort?: string;                // allowed values come from the selected runner in /health
   attachments?: string[];         // upload artifact IDs
   usage?: { inputTokens: number; cachedInputTokens: number; outputTokens: number; reasoningOutputTokens: number; costUsd?: number };
@@ -98,6 +99,7 @@ type Session = {
   title: string;
   runner?: string;
   resumeId?: string;
+  workdir?: string;               // immutable; omitted = runner default
   activeTaskId?: string;
   status: Task["status"];
   createdAt: string;
@@ -176,7 +178,7 @@ Invitation redemption and preview are documented in [pairing](pairing.md).
 | GET | `/sessions/{id}` | `{session, tasks, activities, questions}` |
 | PATCH | `/sessions/{id}` | Body `{title?, pinned?, archived?, model?, effort?}` → updated session. `model`/`effort` set the conversation's settings (`""` = the agent's default from settings.json); effort must be one of its runner's |
 | DELETE | `/sessions/{id}` | **409** while a turn is active; removes its tasks, activities and artifacts → **204** |
-| POST | `/tasks` | `{prompt, sessionId?, runner?, model?, effort?, attachments?}`; attachments are upload IDs; runner is pinned per session. `model`/`effort` only for a new conversation (they become its settings; omitted = the defaults in settings.json); a turn in an existing one uses the conversation's and **400** if it names any ([below](#settings)) |
+| POST | `/tasks` | `{prompt, sessionId?, runner?, model?, effort?, workdir?, attachments?}`; attachments are upload IDs; runner is pinned per session. `model`/`effort` only for a new conversation (they become its settings; omitted = the defaults in settings.json); a turn in an existing one uses the conversation's and **400** if it names any ([below](#settings)) |
 | GET | `/settings` | settings.json and each agent's efforts and own defaults ([below](#settings)) |
 | PUT | `/settings` | Replace settings.json: `{rev, defaultAgent, agents}` → same as GET; **409** `settings_changed` when `rev` is stale, **400** for invalid values |
 | GET | `/tasks` | `?sessionId=`, `?status=`, `?limit=` (default 100, max 500) |
@@ -230,6 +232,18 @@ Example response (abridged):
 ```
 
 `ok` is true when mobd is serving. `checks` explain readiness without blocking anything and are cached for 10 s. Each check is `{ok, unknown?, detail?}`; permission checks come from `CGPreflightPostEventAccess` / `CGPreflightScreenCaptureAccess` in mobd; `files` is access to Desktop, Documents and Downloads (or Full Disk Access) and `localNetwork` is macOS 15's Local Network permission, both shared with the agents mobd runs (`localNetwork` is `unknown` without a local router to try). Off macOS all four are `ok`, "not needed". `mobd permissions` on the office computer asks for the missing ones. `agents` reports every agent mobd supports, enabled or not: `{name, label, state, enabled, detail, install?}` with `state` `ready` (enabled and working), `disabled` (installed, not in `config.json`'s `runners`), `missing` (not installed; `install` is the command) or `error` (installed but failing, e.g. an unsupported version). mobd only checks that each agent is installed in a supported version; the agent's own login and models are not checked, and a mistake there shows as the agent's error on the first turn. Agents are checked in parallel, each for up to 12 s, and not with the request's deadline. `runners` lists each enabled runner's capabilities and readiness ([runners.md](runners.md)), with its models, defaults and permissions from settings.json; a default that settings.json leaves empty is the agent's own. `display` reports a locked console or sleeping display (snapshots need it awake; the live view wakes it); `streamSessions` counts open live desktop sessions.
+
+### Conversation working directory (`sessionWorkdir`)
+
+Only new conversations accept `workdir` on `POST /tasks`. It must be an existing absolute
+directory owned by the user running mobd; symlinks resolve to a canonical path. Invalid values
+return **400** without creating a conversation. Session summaries, history and tasks include
+the saved `workdir`. Omitting it or sending `""` uses the runner default, as before.
+
+`workdir` is immutable: setting a nonempty value on a subsequent turn, or including it in
+`PATCH /sessions/{id}`, returns **400**. Every user and collaboration turn inherits the saved
+path. An unavailable or retargeted folder fails the turn before starting the agent.
+Working directories are not a security boundary. See [configuration](configuration.md#conversation-working-directories).
 
 ### Settings
 
