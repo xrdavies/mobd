@@ -107,6 +107,9 @@ type Deps struct {
 	Busy func() int
 	// Managed is true when this mobd is the background service (not `mobd serve` in a terminal).
 	Managed bool
+	// Shutdown asks mobd to stop as on a signal (POST /shutdown): Windows ends a task without one,
+	// so `mobd stop` asks first. nil: not offered.
+	Shutdown func()
 }
 
 // DesktopList is GET /desktops on the control socket.
@@ -139,6 +142,12 @@ func Handler(deps Deps) http.Handler {
 		body["managed"] = deps.Managed
 		reply(w, 200, body)
 	})
+	if deps.Shutdown != nil {
+		mux.HandleFunc("POST /shutdown", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(202)
+			go deps.Shutdown()
+		})
+	}
 	mux.HandleFunc("POST /probes", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 201, map[string]string{"code": store.NewProbe()})
 	})

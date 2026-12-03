@@ -22,7 +22,7 @@ do not change, so Mob Desktop and Mob Mobile need no Windows-specific work.
 | Control socket | ✅ AF_UNIX file in a directory with a protected DACL (user + SYSTEM) | `internal/control/control_windows.go` |
 | Agent desktop calls through `mobd serve` | ✅ every turn uses the proxy (`MOB_DESKTOP_PROXY=1`), so only mobd serve touches the desktop | `internal/mcpserver/proxy.go` |
 | Per-backend health checks | ✅ interface exists (`desktop.Checker`), used by Linux | `internal/desktop/checks.go` |
-| Service manager (`mobd start/stop/status`) | ❌ `New()` returns "not supported; use mobd serve" | `internal/service/new_other.go` |
+| Service manager (`mobd start/stop/restart/status/logs`, `--login`) | ✅ logon task `\mobd\mobd-<user>` (interactive, least privilege, `conhost --headless`, restart on failure); `POST /shutdown` for a clean stop; mobd writes `mobd.log` itself. Tested in a Windows 11 ARM64 VM, 2026-12-03, reboot with `--login` included | `internal/service/{task.go,schtasks_windows.go}`, `cmd/mobd/servicelog_windows.go` |
 | Desktop backend (screenshots, input, live view) | ❌ `unsupported`; `/screen` and `/stream` answer 501 | `internal/desktop/backend_other.go` |
 | Agent launch through `.cmd` shims | ❓ untested | `internal/runner/*` |
 | `mobd remote` (Tailscale, Cloudflare) | ❌ macOS/Linux commands (`sudo`, Homebrew, apt) | `cmd/mobd/remote.go` |
@@ -45,6 +45,12 @@ the apps already show that state.
    ([Process and session model](#process-and-session-model)) behind the shared `service.Manager`: `start`, `start --login`, `stop`, `restart`, `status`,
    `logs` (Go-side tail), `uninstall`. A new control-socket `POST /shutdown` so `stop` lets turns end
    cleanly before `schtasks /End`. Golden tests for the task XML like `service_test.go`.
+   **Done 2026-12-03.** Found: a console program started by a logon task opens a Windows Terminal
+   window on Windows 11, so the task runs `conhost.exe --headless mobd.exe serve …` (no window,
+   still in the user's session). Whether mobd runs is read from its control socket, not from
+   `schtasks` output, which is translated. Still to do: `mobd maintain` (restart and upgrade from the
+   apps) needs a Windows `Helper.Start`. Windows adds "block" firewall rules for a new listening
+   program nobody approved, also after a reinstall to another path (step 6).
 2. **Agents:** run Codex, Claude Code and Pi through their npm `.cmd` shims or native `.exe`, and
    verify argument quoting for MCP arguments, `-c` TOML values and environment
    ([Paths and runners](#paths-and-runners)). Extend `shellWrapper` (`internal/runner/activity.go`)

@@ -279,6 +279,8 @@ func streamPort(cfg config.Config) string {
 }
 
 func serve(cfg config.Config, path string) error {
+	// The Windows service has no one capturing its output: it writes mobd.log itself.
+	serviceLog(path)
 	// Ask for missing macOS TCC grants before starting the remote API.
 	desktop.RequestPermissions()
 
@@ -366,9 +368,13 @@ func serve(cfg config.Config, path string) error {
 
 	defer httpSrv.Close()
 
+	// A signal, or POST /shutdown on the control socket (`mobd stop` on Windows, which has none).
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	adminSrv := &http.Server{Handler: control.Handler(control.Deps{Pairing: auth, Desktops: srv,
 		Grants: serverGrants{list: desktop.Grants, probe: probePermissions}, Listen: cfg.ListenAddr,
-		Version: version, Executable: executablePath(), LoginStartup: loginStartup(), Busy: srv.Busy, Managed: managed}),
+		Version: version, Executable: executablePath(), LoginStartup: loginStartup(), Busy: srv.Busy, Managed: managed,
+		Shutdown: stop}),
 		// Closing every desktop (stop, uninstall) can take a while.
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 5 * time.Minute}
 	defer adminSrv.Close()
@@ -379,8 +385,6 @@ func serve(cfg config.Config, path string) error {
 		serveErr <- httpSrv.Serve(listener)
 	}()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	select {
 	case <-ctx.Done():
 	case err := <-serveErr:
