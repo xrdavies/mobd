@@ -17,6 +17,13 @@ import (
 	"time"
 )
 
+// ReadFile reads a config file without a leading UTF-8 byte-order mark, which Windows tools
+// (PowerShell 5's Set-Content -Encoding UTF8, older Notepad) write and JSON does not allow.
+func ReadFile(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	return bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), err
+}
+
 // Config is shared by foreground and launchd-managed servers.
 type Config struct {
 	ControlSocket string `json:"controlSocket"`
@@ -167,7 +174,7 @@ func Load(args []string) (Config, string, error) {
 		ExchangeTurns:   66,
 	}
 	defaultDesktop(&cfg)
-	data, err := os.ReadFile(path)
+	data, err := ReadFile(path)
 	if err == nil {
 		dec := json.NewDecoder(bytes.NewReader(data))
 		dec.DisallowUnknownFields()

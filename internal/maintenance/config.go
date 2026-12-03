@@ -150,7 +150,7 @@ func Rev(data []byte) string {
 }
 
 func readRaw(path string) (map[string]json.RawMessage, []byte, error) {
-	data, err := os.ReadFile(path)
+	data, err := config.ReadFile(path)
 	if os.IsNotExist(err) {
 		return map[string]json.RawMessage{}, nil, nil
 	}

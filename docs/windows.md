@@ -50,11 +50,17 @@ the apps already show that state.
    still in the user's session). Whether mobd runs is read from its control socket, not from
    `schtasks` output, which is translated. Still to do: `mobd maintain` (restart and upgrade from the
    apps) needs a Windows `Helper.Start`. Windows adds "block" firewall rules for a new listening
-   program nobody approved, also after a reinstall to another path (step 6).
+   program nobody approved, also after a reinstall to another path or a new binary in place, and a
+   rule for the *port* does not prevent it; an allow rule for the *program* does (tested: replaced
+   and restarted with it, no block rule). That is step 6's rule.
 2. **Agents:** run Codex, Claude Code and Pi through their npm `.cmd` shims or native `.exe`, and
    verify argument quoting for MCP arguments, `-c` TOML values and environment
    ([Paths and runners](#paths-and-runners)). Extend `shellWrapper` (`internal/runner/activity.go`)
    for `powershell.exe -Command`, `pwsh -c` and `cmd /c`, so activity shows the command.
+   In progress: Pi 1.5.0 from npm (Node win-arm64) runs as `%APPDATA%\npm\pi.cmd`; `mobd start`
+   resolves `pi` to that path through `PATHEXT` (PowerShell itself picks npm's `pi.ps1`, which its
+   default script policy blocks; mobd is not affected). `config.json` saved by PowerShell 5 starts
+   with a UTF-8 byte-order mark, which mobd now accepts (`config.ReadFile`).
 3. **Texts:** `ComputerName`/`OSName` and the MCP instructions name Windows; with no backend the
    desktop tools say so instead of failing obscurely.
 4. **Health:** Windows checks for the agents and the firewall rule; the desktop items report
