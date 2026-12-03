@@ -1,6 +1,6 @@
 Status: phase 1 built 2026-12-02; a real Pixel 9a shared from Mob Desktop worked through it, adb
 included, 2026-12-03. The importer attaches mobd's emulated device through the real
-manager and usbip-win2, as an administrator and as a standard user (opt-in end-to-end test). A real
+manager and usbip-win2, as an administrator and as a standard user (opt-in end-to-end test).
 Test machine: a Windows 11 ARM64 VM in UTM on
 the Mac Studio (no physical Windows machine).
 
