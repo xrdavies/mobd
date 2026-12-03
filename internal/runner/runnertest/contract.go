@@ -73,8 +73,7 @@ func install(t *testing.T, script string) (string, string) {
 // Run checks the contract.
 func Run(t *testing.T, s Suite) {
 	t.Run("conversation workdir on new and resumed turns", func(t *testing.T) {
-		bin, fallback := install(t, `case " $* " in *" auth status --json "*) printf '%s\n' '{"loggedIn":true}'; exit 0;; esac
-[ "$1" = "--version" ] || pwd > cwd.txt
+		bin, fallback := install(t, `[ "$1" = "--version" ] || pwd > cwd.txt
 `+s.Scripts.Reply)
 		r := s.New(bin, fallback)
 		work := t.TempDir()

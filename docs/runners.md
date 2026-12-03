@@ -58,7 +58,7 @@ A conversation's `resumeId` only means something to the runner that created it. 
 
 A task's optional `workdir` overrides the runner's configured folder for that conversation.
 Codex uses it for both the process cwd and app-server `thread/start` / `thread/resume`;
-Claude Code uses it for the process and its pre-turn `auth status` check with the same environment;
+Claude Code uses it for the process and the project settings it loads (no extra login check per turn);
 Pi uses it for the RPC process and relative session-file lookup; ACP uses it for both the
 process and `session/new`, `session/load` or `session/resume`. Shared runner defaults are not mutated.
 Machine-wide readiness checks still use the configured default folder.

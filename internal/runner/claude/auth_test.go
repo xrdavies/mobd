@@ -136,21 +136,26 @@ func TestCheckReportsWhetherClaudeFindsCredentials(t *testing.T) {
 	}
 }
 
-func TestConversationAuthCheckUsesItsWorkdir(t *testing.T) {
-	bin, record := fakeClaude(t, `{"loggedIn": false, "apiProvider": "firstParty"}`)
-	fallback := t.TempDir()
+func TestConversationTurnRunsInItsWorkdirWithoutALoginCheck(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script")
+	}
+	dir, fallback := t.TempDir(), t.TempDir()
 	work, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := New(config.Config{ClaudeBin: bin, ClaudeWorkDir: fallback, ClaudeSettingSources: "project"})
-	err = r.Start(context.Background(), &task.Task{ID: "t", Prompt: "hello", Workdir: work}, runner.Options{}, nil)
-	if err == nil || !strings.Contains(err.Error(), "not logged in") {
-		t.Fatalf("auth result: %v", err)
+	bin, record := filepath.Join(dir, "claude"), filepath.Join(dir, "record")
+	script := "#!/bin/sh\n[ \"$1\" = --version ] && { echo '2.1.296 (Claude Code)'; exit 0; }\n" +
+		"echo \"$PWD $*\" >> " + record + "\ncat >/dev/null\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
 	}
+	r := New(config.Config{ClaudeBin: bin, ClaudeWorkDir: fallback, ClaudeSettingSources: "project"})
+	_ = r.Start(context.Background(), &task.Task{ID: "t", Prompt: "hello", Workdir: work}, runner.Options{}, nil)
 	data, err := os.ReadFile(record)
-	if err != nil || !strings.HasPrefix(string(data), work+" ") || !strings.Contains(string(data), "auth status --json") {
-		t.Fatalf("auth command %q: %v", data, err)
+	if err != nil || !strings.HasPrefix(string(data), work+" ") || strings.Contains(string(data), "auth status") {
+		t.Fatalf("turn commands %q: %v", data, err)
 	}
 	if r.cfg.ClaudeWorkDir != fallback {
 		t.Fatal("conversation changed the shared runner's workdir")

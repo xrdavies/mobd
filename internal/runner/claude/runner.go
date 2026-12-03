@@ -66,7 +66,7 @@ func (r *Runner) Check(ctx context.Context) runner.Status {
 	if err != nil {
 		return st
 	}
-	res := r.checkLogin(ctx, path, st.Detail, nil)
+	res := r.checkLogin(ctx, path, st.Detail)
 	res.Bin, res.Version = st.Bin, st.Version
 	return res
 }
@@ -84,9 +84,6 @@ func (r *Runner) Start(ctx context.Context, t *task.Task, opts runner.Options, e
 		scoped := *r
 		scoped.cfg.ClaudeWorkDir = t.Workdir
 		r = &scoped
-		if status := r.checkLogin(ctx, path, "Claude Code", opts.Env); !status.OK {
-			return fmt.Errorf("%s", status.Detail)
-		}
 	}
 	stdin, err := promptMessage(t.Prompt, opts.Images)
 	if err != nil {
