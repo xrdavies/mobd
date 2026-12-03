@@ -1,6 +1,7 @@
-Status: phase 1 built 2026-12-02: the importer attaches mobd's emulated device through the real
+Status: phase 1 built 2026-12-02; a real Pixel 9a shared from Mob Desktop worked through it, adb
+included, 2026-12-03. The importer attaches mobd's emulated device through the real
 manager and usbip-win2, as an administrator and as a standard user (opt-in end-to-end test). A real
-share from Mob Desktop is next. Test machine: a Windows 11 ARM64 VM in UTM on
+Test machine: a Windows 11 ARM64 VM in UTM on
 the Mac Studio (no physical Windows machine).
 
 Part of [USB redirection](usb-redirection.md), which stays the contract (API, sessions, tunnel,
@@ -157,10 +158,16 @@ Windows 11 Pro ARM64 (build 26300) in UTM (QEMU, hypervisor) on the Mac Studio; 
   devices). mobd detaches only the port it attached; a multi-user Windows office computer shares
   one controller.
 
-Still open:
+Real share, 2026-12-03: Mob Desktop 0.8.2 on the Mac Studio shared a Pixel 9a (ADB interface,
+`adb kill-server` first) with `mobd serve` (this branch) in the VM over UTM's network. usbip-win2
+put it on hub port 1 at High Speed; Device Manager showed "Pixel 9a", status OK, with the phone's
+serial; mobd logged `02-1.1 attached as usbip-1`. Google's adb for Windows (x64, emulated) listed it,
+the phone asked to trust the VM, then a 20 MB push/pull round trip matched (SHA-256) at 3.5 MB/s
+out and 10.8 MB/s back. Found on the way: Windows adds "block" firewall rules for a new listening
+program nobody approved (removed by hand; the installer will need a rule), and Mob Desktop needs
+macOS's Local Network permission to open the tunnel to a local address ("No route to host" otherwise).
 
-- A real share from Mob Desktop through `mobd serve` in the VM (phase 0, step 3), after the
-  importer exists.
+Still open:
 - The device's location for `LocalBusID`: `usbip port` gives the hub port; mapping it to a Device
   Manager instance is to do.
 - Behaviour when the tunnel drops mid-transfer.
