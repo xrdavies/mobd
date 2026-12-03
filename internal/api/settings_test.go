@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -66,13 +67,39 @@ func TestSettingsFileIsCreatedAtStart(t *testing.T) {
 	}
 	var got settings.Settings
 	json.Unmarshal(data, &got)
-	// Complete and explicit: Codex offers its own config's model, Claude its aliases.
+	// Complete and explicit; no models: settings.json only has those added in Mob (docs/agent-models.md).
 	want := settings.Settings{Rev: 1, DefaultAgent: "codex", Agents: map[string]settings.Agent{
-		"codex":  {Models: []string{"gpt-6-astra"}, Permissions: "bypass"},
-		"claude": {Models: []string{"opus", "sonnet", "haiku"}, Permissions: "bypass"},
+		"codex":  {Models: []string{}, Permissions: "bypass"},
+		"claude": {Models: []string{}, Permissions: "bypass"},
 	}}
 	if mustJSON(got) != mustJSON(want) {
 		t.Fatalf("settings.json\n got %s\nwant %s", mustJSON(got), mustJSON(want))
+	}
+}
+
+// The menu is the agent's own models plus those added in Mob, each with its source (D4).
+func TestModelMenuMergesAgentAndMobModels(t *testing.T) {
+	s := settingsServer(t, config.Config{})
+	v := getSettings(t, s)
+	set := v.Settings
+	a := set.Agents["codex"]
+	a.Models = []string{"gpt-6-astra", "my-model"} // one duplicates the configured model
+	set.Agents["codex"] = a
+	if rr := doJSON(t, s, http.MethodPut, "/settings", mustJSON(set)); rr.Code != http.StatusOK {
+		t.Fatalf("put %d %s", rr.Code, rr.Body)
+	}
+	var body struct{ Runners []runnerHealth }
+	json.Unmarshal(doJSON(t, s, http.MethodGet, "/health", "").Body.Bytes(), &body)
+	got := map[string]runnerHealth{}
+	for _, r := range body.Runners {
+		got[r.Name] = r
+	}
+	c, cl := got["codex"], got["claude"]
+	if !slices.Equal(c.Models, []string{"gpt-6-astra", "my-model"}) || c.ModelSources["gpt-6-astra"] != "config" || c.ModelSources["my-model"] != "mob" || c.DefaultModel != "gpt-6-astra" {
+		t.Fatalf("codex %v %v %q", c.Models, c.ModelSources, c.DefaultModel)
+	}
+	if !slices.Equal(cl.Models, []string{"opus", "sonnet", "haiku"}) || cl.ModelSources["opus"] != "builtin" {
+		t.Fatalf("claude %v %v", cl.Models, cl.ModelSources)
 	}
 }
 

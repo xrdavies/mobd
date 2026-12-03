@@ -151,10 +151,12 @@ func run(args []string) error {
 		if fs.NArg() != 0 {
 			return errors.New("usage: mobd init [--config PATH]")
 		}
-		if err := config.Init(path); err != nil {
+		found, err := config.InitAgents(path)
+		if err != nil {
 			return err
 		}
 		fmt.Println("Created", path)
+		printAgents(found)
 		return nil
 	}
 	if command == "stop" {

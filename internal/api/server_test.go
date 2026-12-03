@@ -865,6 +865,7 @@ func TestScreen(t *testing.T) {
 }
 
 func TestHealthReadiness(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "test") // Codex is set up (docs/agent-models.md)
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "codex")
 	_ = os.WriteFile(bin, []byte("#!/bin/sh\necho codex-cli 9.9.9\n"), 0700)

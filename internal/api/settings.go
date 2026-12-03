@@ -18,17 +18,10 @@ import (
 
 const maxModels = 50
 
-// seedAgent is a new agent's entry in settings.json: Claude's aliases, which always work, or the
-// default model of the agent's own config, so the model menu is not empty.
-func seedAgent(info runner.Info) settings.Agent {
-	a := settings.Agent{Models: []string{}, Permissions: "bypass"}
-	switch {
-	case info.Name == "claude":
-		a.Models = []string{"opus", "sonnet", "haiku"}
-	case info.DefaultModel != "":
-		a.Models = []string{info.DefaultModel}
-	}
-	return a
+// seedAgent is a new agent's entry in settings.json. Its models stay empty: they are the models
+// added in Mob, on top of the agent's own (docs/agent-models.md, D4).
+func seedAgent(runner.Info) settings.Agent {
+	return settings.Agent{Models: []string{}, Permissions: "bypass"}
 }
 
 // agentInfo is what an app needs besides the settings: the efforts an agent takes and the

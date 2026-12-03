@@ -10,8 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/xrdavies/mobd/internal/agentsetup"
 	"github.com/xrdavies/mobd/internal/config"
 	"github.com/xrdavies/mobd/internal/runner"
 	"github.com/xrdavies/mobd/internal/runner/cli"
@@ -52,8 +54,19 @@ func (r *Runner) Options() []runner.Option {
 
 func (r *Runner) Info() runner.Info {
 	model, effort := r.defaults()
+	// The aliases and the default; not Setup(), which may ask the macOS keychain.
+	models := slices.Clone(agentsetup.ClaudeAliases)
+	if model != "" && !slices.Contains(models, model) {
+		models = append(models, model)
+	}
 	return runner.Info{Protocol: "native", Approvals: true, Name: Name, Label: "Claude Code", Efforts: Efforts, Install: "curl -fsSL https://claude.ai/install.sh | bash", DefaultModel: model, DefaultEffort: effort,
-		Images: true, Resume: true, Cost: true}
+		Models: models, Images: true, Resume: true, Cost: true}
+}
+
+// Setup tells whether Claude Code is signed in or has a key, without running it (docs/agent-models.md).
+func (r *Runner) Setup() agentsetup.Setup {
+	model, _ := r.defaults()
+	return agentsetup.Claude(agentsetup.System(), model)
 }
 
 // Check reports whether Claude Code is installed and finds credentials with mobd's settings.

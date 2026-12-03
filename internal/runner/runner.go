@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xrdavies/mobd/internal/agentsetup"
 	"github.com/xrdavies/mobd/internal/task"
 )
 
@@ -68,8 +69,8 @@ var ErrNotSteerable = errors.New("this turn cannot take new messages")
 type Info struct {
 	Name  string `json:"name"`
 	Label string `json:"label"`
-	// Models are the models offered for this agent (settings.json); runners leave it empty and
-	// the API fills it in.
+	// Models are the models the agent is configured with (its own files, docs/agent-models.md)
+	// and, for ACP agents, those it reported in a session; the API adds the ones added in Mob.
 	Models  []string `json:"models"`
 	Efforts []string `json:"efforts"`
 	// Install is the command that installs the agent, shown when it is missing.
@@ -122,6 +123,12 @@ type Configurable interface {
 // PathOption is the usual program or folder option.
 func PathOption(key, label, help, value string) Option {
 	return Option{Key: key, Label: label, Help: help, Type: "path", Value: value, Restart: true}
+}
+
+// SetupReporter is a runner that tells from its agent's files whether the agent is set up and
+// which models it is configured with, without running it (docs/agent-models.md).
+type SetupReporter interface {
+	Setup() agentsetup.Setup
 }
 
 // Status is the readiness of a runner on this machine.

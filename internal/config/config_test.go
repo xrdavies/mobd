@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/xrdavies/mobd/internal/agentsetup"
 )
 
 func loadTest(t *testing.T, data string, args ...string) Config {
@@ -232,9 +234,47 @@ func TestInit(t *testing.T) {
 	}
 }
 
+// Set up agents are turned on, and those whose setup can't be read; installed but not set up ones
+// are not (docs/agent-models.md, D5).
+func TestInitTurnsOnSetUpAgents(t *testing.T) {
+	home, bin := t.TempDir(), t.TempDir()
+	noKeychain(t, home)
+	t.Setenv("PATH", bin)
+	for _, name := range []string{"claude", "codex", "pi", "dsh"} {
+		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o700)
+	}
+	os.MkdirAll(filepath.Join(home, ".pi", "agent"), 0o700)
+	os.WriteFile(filepath.Join(home, ".pi", "agent", "models.json"), []byte(`{"providers": {"p": {"apiKey": "k", "models": [{"id": "m"}]}}}`), 0o600)
+	found := FindAgents()
+	var on []string
+	for _, f := range found {
+		if f.Enabled {
+			on = append(on, f.Name)
+		}
+	}
+	if strings.Join(on, ",") != "pi,dsh" {
+		t.Fatalf("turned on %v: %+v", on, found)
+	}
+	if found[2].Setup.IDs()[0] != "p/m" || found[0].Setup.State != "not-configured" || found[3].Setup.State != "missing" {
+		t.Fatalf("%+v", found)
+	}
+}
+
+// noKeychain points detection at home only, with no macOS keychain and no key variables.
+func noKeychain(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	for _, v := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "OPENCODE_CONFIG", "GEMINI_API_KEY", "DEEPSEEK_API_KEY"} {
+		t.Setenv(v, "")
+	}
+	restore := detectEnv
+	detectEnv = func() agentsetup.Env { e := agentsetup.System(); e.Home, e.Keychain = home, nil; return e }
+	t.Cleanup(func() { detectEnv = restore })
+}
+
 func TestInitTurnsOnOnlyInstalledAgents(t *testing.T) {
 	home, bin := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", home)
+	noKeychain(t, home)
 	t.Setenv("PATH", bin)
 	for _, name := range []string{"claude", "opencode"} {
 		os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"), 0o700)

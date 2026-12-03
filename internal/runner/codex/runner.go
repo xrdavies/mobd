@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/xrdavies/mobd/internal/agentsetup"
 	"github.com/xrdavies/mobd/internal/config"
 	"github.com/xrdavies/mobd/internal/runner"
 	"github.com/xrdavies/mobd/internal/runner/cli"
@@ -52,9 +53,13 @@ func (r *Runner) Options() []runner.Option {
 	}
 }
 
+// Setup reads Codex's sign-in and models from $CODEX_HOME (docs/agent-models.md).
+func (r *Runner) Setup() agentsetup.Setup { return agentsetup.Codex(agentsetup.System()) }
+
 func (r *Runner) Info() runner.Info {
 	model, effort := defaults()
 	return runner.Info{Protocol: "native", Name: Name, Label: "Codex", Efforts: Efforts, Install: "npm install -g @openai/codex", DefaultModel: model, DefaultEffort: effort,
+		Models: r.Setup().IDs(),
 		Images: true, Resume: true, Steer: r.appServer(), Approvals: r.appServer()}
 }
 

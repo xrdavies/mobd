@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xrdavies/mobd/internal/agentsetup"
 	"github.com/xrdavies/mobd/internal/config"
 	"github.com/xrdavies/mobd/internal/runner"
 	"github.com/xrdavies/mobd/internal/runner/cli"
@@ -51,8 +52,13 @@ func (r *Runner) Options() []runner.Option {
 var _ runner.Steerer = (*Runner)(nil)
 
 func (r *Runner) Info() runner.Info {
-	return runner.Info{Protocol: "native", Name: Name, Label: "Pi", Efforts: efforts, Install: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.4.0", Images: true, Resume: true, Cost: true, Steer: true, Approvals: true}
+	s := r.Setup()
+	return runner.Info{Protocol: "native", Name: Name, Label: "Pi", Efforts: efforts, Install: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.4.0",
+		Models: s.IDs(), DefaultModel: s.Default, Images: true, Resume: true, Cost: true, Steer: true, Approvals: true}
 }
+
+// Setup reads Pi's providers, sign-ins and default from its own folder (docs/agent-models.md).
+func (r *Runner) Setup() agentsetup.Setup { return agentsetup.Pi(agentsetup.System()) }
 
 func (r *Runner) Check(ctx context.Context) runner.Status {
 	// The first run of a new binary can be slow (macOS scans it), so allow more than a normal start.

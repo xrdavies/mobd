@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xrdavies/mobd/internal/agentsetup"
 	"github.com/xrdavies/mobd/internal/desktop"
 	"github.com/xrdavies/mobd/internal/maintenance"
 	"github.com/xrdavies/mobd/internal/runner"
@@ -88,6 +89,10 @@ type agentStatus struct {
 	// (agents.<name>.<key>, docs/agent-adapters.md), drawn by the apps (feature agentOptions).
 	Protocol string        `json:"protocol,omitempty"`
 	Options  []agentOption `json:"options,omitempty"`
+	// Setup is what its own files say, without running it (docs/agent-models.md): setup
+	// (missing, not-configured, configured, unknown), setupDetail, its configured models, its
+	// default model and problems found in its configuration.
+	agentsetup.Setup
 }
 
 type agentOption struct {
@@ -110,27 +115,63 @@ type runnerHealth struct {
 	Default   bool   `json:"default"`
 	// Permissions is "bypass" or "approve" (settings.json).
 	Permissions string `json:"permissions"`
+	// ModelSources says where each of Models comes from: config (the agent's own files), builtin
+	// (always accepted), agent (it reported it in a session) or mob (added in Mob, settings.json).
+	ModelSources map[string]string `json:"modelSources,omitempty"`
+}
+
+// menu is an agent's model menu (docs/agent-models.md, D4): its models (configured, then reported
+// in sessions), then those added in Mob, each once, with where it comes from.
+func menu(info runner.Info, setup agentsetup.Setup, added []string) ([]string, map[string]string) {
+	sources := map[string]string{}
+	models := []string{}
+	for _, m := range setup.Models {
+		sources[m.ID] = m.Source
+	}
+	add := func(id, source string) {
+		if _, ok := sources[id]; !ok {
+			sources[id] = source
+		}
+		if !slices.Contains(models, id) {
+			models = append(models, id)
+		}
+	}
+	for _, id := range info.Models {
+		add(id, "agent")
+	}
+	for _, id := range added {
+		add(id, "mob")
+	}
+	for id := range sources {
+		if !slices.Contains(models, id) {
+			delete(sources, id)
+		}
+	}
+	return models, sources
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	checks := s.readiness(r.Context())
 	set := s.settings.Get()
+	setups := map[string]agentsetup.Setup{}
+	for _, a := range s.agentStatuses(r.Context()) {
+		setups[a.Name] = a.Setup
+	}
 	var runners []runnerHealth
 	for _, rn := range s.runners.All() {
 		info := rn.Info()
 		c := checks[info.Name]
-		// Models and defaults come from settings.json; what it leaves empty is the agent's own.
+		// The agent's models plus those added in Mob; settings.json's default wins over the agent's.
 		a := set.Agents[info.Name]
-		if len(a.Models) > 0 || info.Models == nil {
-			info.Models = a.Models
-		}
+		var sources map[string]string
+		info.Models, sources = menu(info, setups[info.Name], a.Models)
 		if a.DefaultModel != "" {
 			info.DefaultModel = a.DefaultModel
 		}
 		if a.DefaultEffort != "" {
 			info.DefaultEffort = a.DefaultEffort
 		}
-		runners = append(runners, runnerHealth{Info: info, Available: c.OK, Detail: c.Detail, Default: info.Name == s.runners.Default(), Permissions: a.Permissions})
+		runners = append(runners, runnerHealth{Info: info, Available: c.OK, Detail: c.Detail, Default: info.Name == s.runners.Default(), Permissions: a.Permissions, ModelSources: sources})
 	}
 	body := map[string]any{
 		"ok": true, "service": "mobd", "apiVersion": APIVersion,
@@ -227,11 +268,21 @@ func (s *Server) checkAgents(ctx context.Context) []agentStatus {
 			st := rn.Check(ctx)
 			a := agentStatus{Name: info.Name, Label: info.Label, Enabled: enabled, Detail: st.Detail, Bin: st.Bin, Version: st.Version,
 				Protocol: info.Protocol, Options: s.agentOptions(rn)}
+			if sr, ok := rn.(runner.SetupReporter); ok {
+				a.Setup = sr.Setup()
+			}
 			switch {
 			case st.Missing:
 				a.State, a.Install = "missing", info.Install
+				a.Setup.State, a.Setup.Detail = agentsetup.Missing, ""
 			case !st.OK:
 				a.State = "error"
+			case a.Setup.State == agentsetup.NotConfigured:
+				// Installed, but its first turn would fail: say what to set up.
+				a.State, a.Detail = "error", joinDetail(st.Detail, a.Setup.Detail)
+				if !enabled {
+					a.State = "disabled"
+				}
 			case !enabled:
 				a.State = "disabled"
 				a.Detail = st.Detail + fmt.Sprintf(`; add %q to "runners" in config.json and restart mobd`, info.Name)
@@ -243,6 +294,13 @@ func (s *Server) checkAgents(ctx context.Context) []agentStatus {
 	}
 	wg.Wait()
 	return out
+}
+
+func joinDetail(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return a + "; " + b
 }
 
 // agentOptions are an adapter's options, marked when the computer overrides them.

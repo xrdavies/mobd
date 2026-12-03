@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/xrdavies/mobd/internal/agentsetup"
 )
 
 // ReadFile reads a config file without a leading UTF-8 byte-order mark, which Windows tools
@@ -430,29 +432,80 @@ func installedAgents() []string {
 	return out
 }
 
-// Init creates a private config without overwriting an existing file. It turns on the agents it
-// finds installed; with none, runners is left out (the default, which then names what to install).
+// initLabels name the initAgents in `mobd init`'s report.
+var initLabels = map[string]string{"codex": "Codex", "claude": "Claude Code", "pi": "Pi", "opencode": "OpenCode", "dsh": "DeepSeek Harness"}
+
+// detectEnv is where init looks for the agents' setup (tests replace it).
+var detectEnv = agentsetup.System
+
+// AgentFound is what `mobd init` found for one agent.
+type AgentFound struct {
+	Name, Label string
+	Setup       agentsetup.Setup
+	Enabled     bool
+}
+
+// FindAgents reports every agent init knows: missing, or installed with its setup read from its
+// own files (docs/agent-models.md). Set-up agents and those whose setup cannot be read are turned on;
+// when none is, every installed one is, so a default agent exists and health says what to set up.
+func FindAgents() []AgentFound {
+	installed := installedAgents()
+	var out []AgentFound
+	picked := false
+	for _, a := range initAgents {
+		f := AgentFound{Name: a[0], Label: initLabels[a[0]], Setup: agentsetup.Setup{State: agentsetup.Missing}}
+		if slices.Contains(installed, a[0]) {
+			f.Setup = agentsetup.For(a[0], f.Label, detectEnv())
+			f.Enabled = f.Setup.State == agentsetup.Configured || f.Setup.State == agentsetup.Unknown
+			picked = picked || f.Enabled
+		}
+		out = append(out, f)
+	}
+	if !picked {
+		for i := range out {
+			out[i].Enabled = out[i].Setup.State != agentsetup.Missing
+		}
+	}
+	return out
+}
+
+// Init creates a private config without overwriting an existing file, turning on the agents
+// FindAgents picks; with none installed, runners is left out (the default, which then names what
+// to install).
 func Init(path string) error {
+	_, err := InitAgents(path)
+	return err
+}
+
+// InitAgents is Init, returning what it found for `mobd init` to print.
+func InitAgents(path string) ([]AgentFound, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
+		return nil, err
 	}
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// maxRunning is left out so the per-OS default applies.
 	content := map[string]any{"listen": "0.0.0.0:8080"}
-	if found := installedAgents(); len(found) > 0 {
-		content["runners"] = found
+	found := FindAgents()
+	var runners []string
+	for _, f := range found {
+		if f.Enabled {
+			runners = append(runners, f.Name)
+		}
+	}
+	if len(runners) > 0 {
+		content["runners"] = runners
 	}
 	data, err := json.MarshalIndent(content, "", "  ")
 	if err != nil {
 		file.Close()
-		return err
+		return nil, err
 	}
 	_, writeErr := file.Write(append(data, '\n'))
 	closeErr := file.Close()
-	return errors.Join(writeErr, closeErr)
+	return found, errors.Join(writeErr, closeErr)
 }
 
 func BuiltinMCP() (string, []string) {

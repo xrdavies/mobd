@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/xrdavies/mobd/internal/agentsetup"
 	"github.com/xrdavies/mobd/internal/config"
 	"github.com/xrdavies/mobd/internal/runner"
 	"github.com/xrdavies/mobd/internal/runner/cli"
@@ -84,10 +85,24 @@ func (r *Runner) Info() runner.Info {
 	r.mu.Lock()
 	c := r.caps
 	r.mu.Unlock()
+	// Its configured models first, then those it reported in a session.
+	s := r.Setup()
+	models := s.IDs()
+	for _, m := range c.Models {
+		if !slices.Contains(models, m) {
+			models = append(models, m)
+		}
+	}
 	return runner.Info{Protocol: config.ProtocolACP, Name: r.name, Label: r.a.Label, Install: r.a.Install,
-		Efforts: append([]string{}, c.Efforts...), DefaultModel: c.Model, Models: slices.Clone(c.Models),
+		Efforts: append([]string{}, c.Efforts...), DefaultModel: cmp.Or(c.Model, s.Default), Models: models,
 		Images: c.Image, Resume: c.LoadSession || c.Resume, Cost: c.Cost, Steer: false,
 		Approvals: r.a.Approvals == nil || *r.a.Approvals}
+}
+
+// Setup reads the agent's own configuration where mobd knows it (OpenCode); others are unknown
+// until a chat (docs/agent-models.md).
+func (r *Runner) Setup() agentsetup.Setup {
+	return agentsetup.For(r.name, r.a.Label, agentsetup.System())
 }
 
 func (r *Runner) Options() []runner.Option {

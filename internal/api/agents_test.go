@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/xrdavies/mobd/internal/agentsetup"
 	"github.com/xrdavies/mobd/internal/config"
 	"github.com/xrdavies/mobd/internal/runner/claude"
 	"github.com/xrdavies/mobd/internal/runner/codex"
@@ -32,11 +33,31 @@ func warm(t *testing.T, path string, args ...string) {
 	_ = exec.Command(path, args...).Run()
 }
 
+// An installed agent with no login says what to set up, enabled or not (docs/agent-models.md).
+func TestInstalledButNotSetUpAgentIsReported(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("OPENAI_API_KEY", "")
+	cfg := config.Config{ListenAddr: ":0", DataDir: t.TempDir(), CodexWorkDir: t.TempDir(), MobMCPCommand: "mob-mcp",
+		CodexBin: fakeBin(t, "codex", "codex-cli 9.9.9"), ClaudeBin: fakeBin(t, "claude", "2.0.0 (Claude Code)")}
+	s := newTestServer(t, cfg, task.NewStore(), codex.New(cfg))
+	t.Cleanup(s.Close)
+	s.SetSupported(codex.New(cfg), claude.New(cfg))
+	byName := map[string]agentStatus{}
+	for _, a := range s.agentStatuses(context.Background()) {
+		byName[a.Name] = a
+	}
+	if a := byName["codex"]; a.State != "error" || a.Setup.State != agentsetup.NotConfigured || !strings.Contains(a.Detail, "codex login") {
+		t.Fatalf("codex %+v", a)
+	}
+}
+
 // Every supported agent is reported, enabled or not: ready, installed but not enabled, missing
 // (with how to install it), or failing.
 func TestEverySupportedAgentsInstallationIsReported(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("OPENAI_API_KEY", "test") // signed in: set up (docs/agent-models.md)
 	cfg := config.Config{ListenAddr: ":0", DataDir: t.TempDir(), CodexWorkDir: t.TempDir(), MobMCPCommand: "mob-mcp",
 		CodexBin: fakeBin(t, "codex", "codex-cli 9.9.9"), ClaudeBin: fakeBin(t, "claude", "2.0.0 (Claude Code)"),
 		PiBin: filepath.Join(t.TempDir(), "pi-not-installed")}
